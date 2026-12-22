@@ -32,13 +32,13 @@ The battery has four modules. The first three assess visual function; the fourth
 | **3. Autonomic response** | Involuntary reactions to basic and emotional stimuli | Full-field color stimuli (pupillometry), affective images | Pupil response, heart rate variability (HRV), galvanic skin response (GSR) | Available |
 | **4. Learning and decision-making** | Learning from rewards | Probabilistic reversal learning | Choices, gaze, EEG | In development |
 
-<!-- DEMO VIDEO: replace this comment with the https://github.com/user-attachments/assets/... link, alone on its line, followed by:
-*Smooth pursuit test: gaze, pupil diameter, heart rate and skin conductance of a healthy volunteer. The noise dots were re-created with the settings of the test.*
--->
 
-[![Watch the example video of the smooth pursuit test](docs/figures/smooth_pursuit_video_thumbnail.jpg)](https://drive.google.com/file/d/135xDY6b7f480qEJCvrBDCASXKUBnwraL/view)
 
-*Example of Module 2: the smooth pursuit test with background noise. The participant follows the red dot. Click the image to watch the video.*
+https://github.com/user-attachments/assets/f7da092c-cc7e-4959-b946-6db2abec4cdf
+
+
+
+*Example of Module 2: the smooth pursuit test with background noise. The participant follows the red dot.*
 
 ### Tests
 
@@ -149,7 +149,7 @@ In every mode, the window never draws more images than the monitor shows. When i
 
 ### Eye-tracker recording
 
-Start Gazepoint Control before the session: PsychoPy connects to it and records every sample. The onset and offset of every routine are also sent to the Gazepoint `USER` field. The recording can be turned off in the advanced options.
+Start Gazepoint Control before the session: BEGIBRAINTOOL connects to it and records every sample. The onset and offset of every routine are also sent to the Gazepoint `USER` field. The recording can be turned off in the advanced options.
 
 ### DVS camera recording (side project, in progress)
 
