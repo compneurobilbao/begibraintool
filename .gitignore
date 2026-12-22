@@ -34,3 +34,37 @@ Thumbs.db  # Para Windows
 # Monitor / window mode remembered by the GUI (setting of each computer)
 src/config_data/last_screen_selection.json
 src/config_data/last_protocol_selection.json
+
+# Participant data, results and datasets: never in the public repository
+results/
+analysis_output/
+frequency_analysis_*.xlsx
+notebooks/image_analysis.xlsx
+# analysis notebooks: their outputs show participant data
+src/data_analytics_code/notebooks/
+# mosaics of the affective images dataset
+mosaico_ceaco.jpg
+
+# Internal documentation
+docs/project_knowledge/
+
+# Demo videos of MIND 2026: real recordings of a participant (one shows the affective dataset)
+docs/videos/mind2026/
+
+# Documentation images: only the ones the README shows are published.
+# To publish another one, add a line "!docs/path/image.png" below.
+docs/**/*.png
+docs/**/*.jpg
+docs/**/*.jpeg
+docs/**/*.gif
+docs/**/*.mp4
+!docs/BBT_modules_2026.png
+!docs/figures/session_setup.jpg
+!docs/figures/smooth_pursuit_video_thumbnail.jpg
+!docs/tutorial/A_gui_numbered.png
+
+# Previous versions of instruction images (names starting with _)
+src/instructions/**/_*.png
+
+# Drafts of the README
+README_draft.*

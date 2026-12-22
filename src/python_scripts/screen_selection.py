@@ -49,7 +49,9 @@ monitor again when the window is created.
 import ctypes
 import json
 import os
+import statistics
 import sys
+import time
 
 DEFAULT_MODE = "borderless"
 
@@ -215,6 +217,127 @@ def keep_on_top(win):
         win.winHandle.activate()
     except Exception as e:  # noqa: BLE001
         print(f"screen_selection: could not keep the window on top ({e})")
+
+
+# =============================================================================
+# Frame pacing: never draw more images than the monitor can show
+# =============================================================================
+# PsychoPy asks for vertical sync (pyglet set_vsync(True)) on every window, but some drivers
+# ignore it outside exclusive full screen: on the lab PC the capturable window drew about
+# 410 images per second on a 240 Hz monitor (2026-12-02). Then everything that moves a fixed
+# step per frame runs faster than in the pilot and stimulus times are less exact.
+# limit_to_refresh() measures once, when the window opens, and only if the window draws
+# faster than the monitor it waits for the monitor's vertical blank before each flip: a
+# blocking wait in the graphics driver, no CPU while waiting.
+
+class _LUID(ctypes.Structure):
+    _fields_ = [("LowPart", ctypes.c_ulong), ("HighPart", ctypes.c_long)]
+
+
+class _OPENADAPTERFROMHDC(ctypes.Structure):
+    _fields_ = [("hDc", ctypes.c_void_p), ("hAdapter", ctypes.c_uint), ("AdapterLuid", _LUID),
+                ("VidPnSourceId", ctypes.c_uint)]
+
+
+class _WAITFORVERTICALBLANKEVENT(ctypes.Structure):
+    _fields_ = [("hAdapter", ctypes.c_uint), ("hDevice", ctypes.c_uint), ("VidPnSourceId", ctypes.c_uint)]
+
+
+class _VBlankWaiter:
+    """Waits for the next vertical blank of one monitor (D3DKMTWaitForVerticalBlankEvent)."""
+
+    def __init__(self, device_name):
+        gdi32 = ctypes.windll.gdi32
+        gdi32.CreateDCW.restype = ctypes.c_void_p
+        gdi32.CreateDCW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_void_p]
+        gdi32.DeleteDC.argtypes = [ctypes.c_void_p]
+        gdi32.D3DKMTOpenAdapterFromHdc.argtypes = [ctypes.c_void_p]
+        gdi32.D3DKMTOpenAdapterFromHdc.restype = ctypes.c_long
+        gdi32.D3DKMTWaitForVerticalBlankEvent.argtypes = [ctypes.c_void_p]
+        gdi32.D3DKMTWaitForVerticalBlankEvent.restype = ctypes.c_long
+        hdc = gdi32.CreateDCW(device_name, None, None, None)
+        if not hdc:
+            raise OSError(f"no device context for {device_name}")
+        request = _OPENADAPTERFROMHDC(hDc=hdc)
+        status = gdi32.D3DKMTOpenAdapterFromHdc(ctypes.byref(request))
+        gdi32.DeleteDC(hdc)
+        if status != 0:
+            raise OSError(f"D3DKMTOpenAdapterFromHdc status {status:#x}")
+        self._event = _WAITFORVERTICALBLANKEVENT(hAdapter=request.hAdapter, hDevice=0,
+                                                 VidPnSourceId=request.VidPnSourceId)
+        self._wait = gdi32.D3DKMTWaitForVerticalBlankEvent
+
+    def wait(self):
+        return self._wait(ctypes.byref(self._event)) == 0
+
+
+class _SleepPacer:
+    """Fallback: sleep so that flips are at least one refresh period apart (no CPU while
+    sleeping; it may draw slightly fewer images than the monitor shows, never more)."""
+
+    def __init__(self, rate):
+        self.period = 1.0 / rate
+        self.next_t = None
+
+    def wait(self):
+        now = time.perf_counter()
+        if self.next_t is not None and now < self.next_t:
+            time.sleep(self.next_t - now)
+            now = time.perf_counter()
+        self.next_t = now + self.period
+        return True
+
+
+def _flip_rate(win, n_frames):
+    """Images per second over n_frames flips (median interval; the first ones are skipped)."""
+    stamps = []
+    for _ in range(n_frames):
+        win.flip()
+        stamps.append(time.perf_counter())
+    intervals = [b - a for a, b in zip(stamps[5:], stamps[6:])]
+    return 1.0 / statistics.median(intervals) if intervals else None
+
+
+def limit_to_refresh(win, n_frames=40, tolerance=1.15):
+    """Make sure `win` draws at most one image per refresh of its monitor.
+
+    Measures the flip rate once (about n_frames images). If it is not above the monitor
+    refresh rate (vertical sync works, e.g. in full screen) nothing changes. Otherwise
+    win.flip is wrapped to wait for the monitor's vertical blank first (or, if that is not
+    available, to sleep one refresh period). Returns what was found, for the data file."""
+    info = {"monitor_refresh_hz": None, "flip_rate_measured": None, "frame_pacing": "not checked",
+            "flip_rate_paced": None}
+    try:
+        screen = win.winHandle.screen
+        rate = float(screen.get_mode().rate)
+    except Exception as e:  # noqa: BLE001
+        info["frame_pacing"] = f"refresh rate unknown ({e}): not limited"
+        return info
+    if rate <= 1:
+        info["frame_pacing"] = "refresh rate unknown: not limited"
+        return info
+    info["monitor_refresh_hz"] = rate
+    measured = _flip_rate(win, n_frames)
+    info["flip_rate_measured"] = round(measured, 1) if measured else None
+    if not measured or measured <= rate * tolerance:
+        info["frame_pacing"] = "vsync"           # the window already waits for the monitor
+        return info
+    try:
+        waiter = _VBlankWaiter(screen.get_device_name())
+        info["frame_pacing"] = "vertical blank wait"
+    except Exception as e:  # noqa: BLE001
+        waiter = _SleepPacer(rate)
+        info["frame_pacing"] = f"sleep pacing ({e})"
+    unpaced_flip = win.flip
+
+    def paced_flip(*args, **kwargs):
+        waiter.wait()
+        return unpaced_flip(*args, **kwargs)
+
+    win.flip = paced_flip
+    paced = _flip_rate(win, 20)
+    info["flip_rate_paced"] = round(paced, 1) if paced else None
+    return info
 
 
 def default_selection(screens=None, last=None):

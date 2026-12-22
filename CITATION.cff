@@ -1,0 +1,53 @@
+cff-version: 1.2.0
+message: "If you use BegiBrainTool in your work, please cite it as below. Please also cite PsychoPy (see references)."
+type: software
+version: "1.0.0-beta.1"
+title: "BegiBrainTool: An Open-Source Modular Platform for Multidomain Visual, Oculomotor, and Autonomic Assessment"
+authors:
+  - family-names: "Sainz-Lugarezaresti"
+    given-names: "Unai"
+    affiliation: "Biobizkaia Health Research Institute"
+    orcid: "https://orcid.org/0009-0008-0470-5960"
+  - family-names: "Erramuzpe"
+    given-names: "Asier"
+    affiliation: "Biobizkaia Health Research Institute"
+    orcid: "https://orcid.org/0000-0002-9402-2184"
+  - family-names: "Gabilondo"
+    given-names: "Iñigo"
+    affiliation: "Biobizkaia Health Research Institute"
+    orcid: "https://orcid.org/0000-0001-6045-2840"
+repository-code: "https://github.com/compneurobilbao/begibraintool"
+license: GPL-3.0-only
+keywords:
+  - PsychoPy
+  - eye tracking
+  - visual assessment
+  - pupillometry
+  - neurodegenerative diseases
+references:
+  - type: article
+    title: "PsychoPy2: Experiments in behavior made easy"
+    authors:
+      - family-names: "Peirce"
+        given-names: "Jonathan"
+      - family-names: "Gray"
+        given-names: "Jeremy R."
+      - family-names: "Simpson"
+        given-names: "Sol"
+      - family-names: "MacAskill"
+        given-names: "Michael"
+      - family-names: "Höchenberger"
+        given-names: "Richard"
+      - family-names: "Sogo"
+        given-names: "Hiroyuki"
+      - family-names: "Kastman"
+        given-names: "Erik"
+      - family-names: "Lindeløv"
+        given-names: "Jonas Kristoffer"
+    journal: "Behavior Research Methods"
+    year: 2019
+    volume: 51
+    issue: 1
+    start: 195
+    end: 203
+    doi: "10.3758/s13428-018-01193-y"

@@ -1,177 +1,239 @@
-# BegiBrainTool: An Innovative Toolbox for Visual Assessment in Neurodegenerative Diseases
+# BegiBrainTool
 
-📌 Early detection of Alzheimer’s and Parkinson’s could start with vision.
+**An open-source toolbox for visual, oculomotor and autonomic assessment in neurodegenerative diseases**
 
-## 🧠 What is BegiBrainTool?
+BegiBrainTool is a battery of computer-based visual tests that assesses spatial and dynamic vision, autonomic responses to visual stimuli, and learning and decision-making behavior. It aims to give research and clinical practice a standardized and adaptable tool to support the early detection and monitoring of conditions such as Alzheimer's and Parkinson's disease.
 
-BegiBrainTool is an innovative battery of visual tests designed to assess spatial and dynamic vision processing, autonomous visual responses, and learning and decision-making behavior in patients with neurodegenerative diseases. Its goal is to provide a standardized and adaptable tool for both research and clinical practice, facilitating early detection and monitoring of conditions such as Alzheimer’s and Parkinson’s.
+**Contents:** [Why BegiBrainTool](#why-begibraintool) · [How it works](#how-it-works) · [System overview](#system-overview) · [Installation](#installation) · [Usage](#usage) · [Project status](#project-status) · [Dissemination](#dissemination) · [How to cite](#how-to-cite) · [License](#license) · [Contact](#contact)
 
-### 🎯 Key Features:
-✔ **Modular and customizable test battery**  
-✔ **PsychoPy-based, open-source platform**  
-✔ **Compatible with eye-tracking and biometric sensors (e.g., GazePoint GP3 HD)**  
-✔ **Designed for both research and clinical use**  
-✔ **JSON/XLSX parameter configuration**  
-→ **Automated preprocessing & feature extraction pipelines (in development)**  
-→ **EEG integration for Module 4 (in development)**  
+## Why BegiBrainTool
 
-> 🏥 *A solution for a growing need in neurology: vision assessment as an early biomarker for neurodegenerative diseases.*
+The aging of the population is increasing the number of people with neurodegenerative diseases, and neurologists need fast, non-invasive and personalized tools. Vision is a promising source of early biomarkers, but there is currently no comprehensive toolbox that evaluates it for the early detection of Alzheimer's and Parkinson's disease.
 
----
+BegiBrainTool addresses this gap with a platform that is:
 
-## 🧰 System Architecture
+- **Modular:** run only the tests you need, in the order you choose.
+- **Open source:** built on [PsychoPy](https://www.psychopy.org).
+- **Multimodal:** compatible with eye-tracking and biometric sensors.
+- **Configurable:** test parameters are set in the GUI and in JSON, CSV and XLSX files.
+- **Multilingual:** instructions and on-screen texts in Spanish, English and Basque.
+- **Scalable:** designed for clinical and research use, including multicenter and longitudinal studies.
 
-**Hardware setup tested in lab conditions:**
+## How it works
 
-- 🖥️ Control computer with PsychoPy  
-- 👁️ Eye-tracker (GazePoint GP3 HD)  
-- 💓 Biometric sensors (PPG, GSR)  
-- 🎮 Response pad  
-- 🧠 Head-mounted display (optional)  
-- To be implemented: DVS Camera
-- To be implemented: EEG system (required for Module 4)
+The battery has four modules. The first three assess visual function; the fourth, in development, studies how participants learn and make decisions.
 
-**Software overview:**
+![Modules diagram](docs/BBT_modules_2026.png)
 
-- User-friendly GUI for clinicians and researchers  
-- Synchronized acquisition of gaze, pupil, HRV, GSR, and responses
-- Modular execution: run only the tests you need  
-- Optimized for scalability and multicenter/longitudinal studies  
+| Module | What it assesses | Tests | Main measures | Status |
+|---|---|---|---|---|
+| **1. Spatial vision** | Basic and semantic visual processing | Threshold pre-test; spatial frequency, contrast and color saturation, each with basic and semantic stimuli | Accuracy, reaction time, omissions | Available |
+| **2. Dynamic vision and eye tracking** | Visual attention and eye movements | Fixation stability, flicker fusion threshold, saccades and antisaccades, smooth pursuit, static and dynamic visual search | Gaze, fixations, saccades, pursuit, flicker threshold | Available |
+| **3. Autonomic response** | Involuntary reactions to basic and emotional stimuli | Full-field color stimuli (pupillometry), affective images | Pupil response, heart rate variability (HRV), galvanic skin response (GSR) | Available |
+| **4. Learning and decision-making** | Learning from rewards | Probabilistic reversal learning | Choices, gaze, EEG | In development |
 
----
+<!-- DEMO VIDEO: replace this comment with the https://github.com/user-attachments/assets/... link, alone on its line, followed by:
+*Smooth pursuit test: gaze, pupil diameter, heart rate and skin conductance of a healthy volunteer. The noise dots were re-created with the settings of the test.*
+-->
 
-## 🔬 How does it work?
+[![Watch the example video of the smooth pursuit test](docs/figures/smooth_pursuit_video_thumbnail.jpg)](https://drive.google.com/file/d/135xDY6b7f480qEJCvrBDCASXKUBnwraL/view)
 
-BegiBrainTool consists of four interactive modules. The first three assess different aspects of visual perception; the fourth, currently in development, studies how participants learn and make decisions:
+*Example of Module 2: the smooth pursuit test with background noise. The participant follows the red dot. Click the image to watch the video.*
 
-![Modules diagram](https://drive.google.com/uc?export=view&id=1Q-J0TSwghCw6-cyTywi1BrUpAKS_ylJY)
+### Tests
 
+**Module 1. Spatial vision**
+- **Threshold pre-test:** calibrates spatial frequency, contrast and color saturation for each participant.
+- **Basic stimuli:** orientation of a grating, varying its spatial frequency, contrast or color saturation.
+- **Semantic stimuli:** classification of images as living or non-living, with the same three manipulations.
 
-### 👁 1. Spatial Vision Module
+**Module 2. Dynamic vision and eye tracking**
+- **Fixation stability:** gaze stability with and without a fixation point.
+- **Flicker fusion threshold:** frequency at which a flickering light is perceived as steady.
+- **Saccades and antisaccades:** fast eye movements towards a target, or away from it.
+- **Smooth pursuit:** tracking of a moving dot, with optional background noise.
+- **Visual search:** finding the odd element among several, static or rotating.
 
-🟢 Evaluates basic and semantic visual processing through stimuli that vary in:  
-✅ **Spatial frequency**  
-✅ **Contrast**  
-✅ **Color saturation**  
-Each visual parameter (spatial frequency, contrast, saturation) is first calibrated individually using a threshold detection test.
+**Module 3. Autonomic response**
+- **Pupillometry:** pupil response to full-field color stimuli, after dark adaptation.
+- **Affective images:** pupil, HRV and GSR responses to emotional images, including fear-related ones.
 
-### 🎯 2. Dynamic Vision and Eye-Tracking Module
+### Module 4: learning and decision-making (in development)
 
-🟢 Analyzes visual attention and tracking ability through moving stimuli tasks, including:  
-✅ **Fixation Stability Test (with and without fixation point)**  
-✅ **Visual search test**  
-✅ **Background noise tasks - Smooth Pursuit test**  
-✅ **Flicker Fusion Threshold test**  
-✅ **Saccade and antisaccade test**  
+On each trial of the **probabilistic reversal learning task**, the participant opens one of two treasure chests. One is rewarded more often than the other, until the rule reverses without warning. The module will combine:
 
-🎥 [Example Video](https://drive.google.com/file/d/135xDY6b7f480qEJCvrBDCASXKUBnwraL/view)
+- **Eye tracking during choice:** which chest is looked at, and for how long, before deciding.
+- **EEG over the medial frontal cortex (required):** brain response to wins and losses.
+- **Computational modeling:** reinforcement-learning and decision models fitted to each participant (learning from gains and losses, choice consistency, perseveration, influence of attention on choice).
 
-### 💓 3. Autonomous Response Module
+It is developed in collaboration with Dr. Javier Rasero (School of Data Science, University of Virginia) as part of Unai Sainz-Lugarezaresti's PhD thesis. The task builds on Bond, Rasero et al. (2023), *Competing neural representations of choice shape evidence accumulation in humans*, eLife 12:e85223 ([doi:10.7554/eLife.85223](https://doi.org/10.7554/eLife.85223)).
 
-🟢 Measures unconscious reactions to basic and emotional visual stimuli (e.g., fear-related images) through:  
-✅ **Pupillary response analysis**  
-✅ **Heart rate variability (HRV)**  
-✅ **Galvanic skin response (GSR)**  
+## System overview
 
-### 🧩 4. Learning and Decision-Making Module
+![Illustration of a BegiBrainTool session: the participant, with the head on a chin rest, looks at the test screen while the operator monitors the recording. Four numbered panels show the measures](docs/figures/session_setup.jpg)
 
-> 🚧 **Work in progress.** 
+*A BegiBrainTool session. The participant looks at the test screen (orange line: gaze) while the operator monitors the recording. (1) Eye tracking: infrared camera (blue line) that detects the pupil and the corneal reflection. (2) Motor response: accuracy and reaction time, with the response pad. (3) Pulse (PPG): heart rate. (4) Sweating (EDA, also called GSR): skin conductance. Illustration created with generative AI and edited by the authors.*
 
-🟢 Studies participants' behavior while they learn from rewards, combining choices, gaze and brain activity through:  
-✅ **Probabilistic reversal learning task**: on each trial the participant opens one of two treasure chests; one is rewarded more often than the other until the rule reverses without warning  
-✅ **Eye-tracking during choice**: which chest is looked at, and for how long, before deciding  
-✅ **EEG over the medial frontal cortex (required)**: brain response to wins and losses  
-✅ **Computational modeling**: reinforcement-learning and decision models fitted to each participant (learning from gains and losses, choice consistency, perseveration, influence of attention on choice)  
+### Hardware
 
-🤝 Developed in collaboration with Dr. Javier Rasero (School of Data Science, University of Virginia) as part of Unai Sainz-Lugarezaresti's PhD thesis. The task builds on Bond, Rasero et al. (2023), *Competing neural representations of choice shape evidence accumulation in humans*, eLife 12:e85223 ([doi:10.7554/eLife.85223](https://doi.org/10.7554/eLife.85223)).
+| Component | Device | Status |
+|---|---|---|
+| Control computer | Windows 11 PC with PsychoPy | Tested |
+| Eye tracker | Gazepoint GP3 HD (other eye trackers may be used) | Tested |
+| Biometric sensors | Gazepoint biometrics: heart rate (PPG) and GSR | Tested |
+| Response pad | Black Box ToolKit (BBTK) USB pad | Tested |
+| Head-mounted display | – | Optional |
+| Event-based camera (DVS) | Prophesee EVK4 | Side project: recording integrated, hardware setup in progress |
+| EEG system | – | Planned, required for Module 4 |
 
----
+### Data acquisition
 
-## 🚀 Why BegiBrainTool?
+The experiment orchestrates the whole session: PsychoPy presents the tests, logs events and responses, and records the connected devices.
 
-📢 **A growing problem:** The aging population in Spain has led to an increase in neurodegenerative diseases. Neurologists need fast, non-invasive, and personalized tools to tackle this challenge.  
+- **Eye tracker and biometrics:** since commit [`32c61d3`](https://github.com/compneurobilbao/begibraintool/commit/32c61d3) (November 2026), PsychoPy records gaze, pupil, GSR and heart rate from Gazepoint, on its own clock. There is no need to record them separately with the Gazepoint software; only Gazepoint Control must be running.
+- **DVS camera:** since `v1.0.0-beta.1`, PsychoPy also records the event-based camera, when it is detected and enabled in the GUI.
 
-🔍 **A gap in clinical neuroscience:** Currently, there is no comprehensive toolbox that evaluates vision in relation to early detection of Alzheimer’s and Parkinson’s.  
+> **Pilot study:** it was carried out before these features existed (tag [`v1.0-pilot`](https://github.com/compneurobilbao/begibraintool/tree/v1.0-pilot)). Eye-tracker and biometric data were recorded separately with the Gazepoint software, which keeps them synchronized with each other, and aligned offline with the PsychoPy logs using the session and routine timestamps. The DVS camera is a side project: it was not used in the pilot study, the validation or the article.
 
-🖥 **A modular and open-source solution:** BegiBrainTool is a flexible platform, tailored for both clinical and research applications, integrating cutting-edge technology for visual assessment and computational neuroscience.  
+## Installation
 
----
+**Requirements:** Windows 11 and PsychoPy 2025.1.1 standalone (Python 3.10), the version used in the pilot study.
 
-## 📊 Project Status
-
-🔬 BegiBrainTool is under active development. We are currently working on validating the toolbox components and establishing solid data collection protocols.
-
-### 🛠 Next Steps:
-✅ **Optimization of modules and integration with databases.**  
-✅ **Clinical validation with patients of different neurodegenerative profiles.**  
-✅ **Implementation of Module 4 (learning and decision-making) with synchronized EEG.**  
-✅ **Computational modeling of Module 4 data, in collaboration with the UVA School of Data Science.**  
-✅ **Release as an open-source tool for the scientific community.**  
-
-📢 **You can contribute!** If you are a researcher, clinician, or developer, join our community and help us improve BegiBrainTool.  
-
-## 🗣️ Presentations
-
-### Posters
-- **AAIC 2025**: Alzheimer's Association International Conference, Toronto, Canada
-- **OHBM 2026**: Organization for Human Brain Mapping Annual Meeting, Bordeaux, France
-
-### Talks
-BegiBrainTool and eye tracking for the early detection of neurodegenerative diseases have also been presented in invited talks in the Basque Country, for clinical and university audiences. Highlights:
-- *"BegiBrainTool: cuantificando la visión para entender el cerebro"*: Jornada de Neurociencia, Hospital de Basurto, Bilbao (Feb 2026)
-- *"Eye Tracking for Early Detection of Neurodegenerative Diseases: Data Management, Feature Extraction and Predictive Analytics"*: Master en Computación y Sistemas Inteligentes (Machine Learning course), Universidad de Deusto (Nov 2025)
-- *"Eye tracking para la detección temprana de enfermedades neurodegenerativas"*: Foro Vasco de Electromedicina, Escuela de Ingenieros de Bilbao (UPV/EHU) (Nov 2024)
-
----
-
-## 📥 Download and Installation
-
-> 🔹 **Requirements:** PsychoPy 2024+, Python 3.8+  
-🔹 **Compatible devices:** GazePoint GP3 HD eye-tracking system and compatible biometric sensors. Other eye-trackers may be used. Module 4 (in development) will also require an EEG system.  
-
-### 1️⃣ Clone the repository
+**1. Clone the repository**
 
 ```bash
 git clone https://github.com/compneurobilbao/begibraintool.git
 cd begibraintool
 ```
 
-### 2️⃣ Install dependencies
-
-From the repository folder, using PsychoPy's Python:
+**2. Install the dependencies** from the repository folder, using PsychoPy's Python:
 
 ```bash
 "C:\Program Files\PsychoPy\python.exe" -m pip install -r requirements.txt
 ```
 
-OR:
+Alternatively, in PsychoPy, open *Tools → Plugins/Packages manager → Packages → Open PIP terminal* and run:
 
-Open PsychoPy's PIP terminal: Tools --> 'Plugins/Packages manager' --> 'Packages' --> 'Open PIP terminal':
 ```bash
 pip install -r requirements.txt
 ```
-This terminal may crash during installation. Please, be patient.
-If PsychoPy crashes while trying to open the Package manager make sure to run PsychoPy with admin rights.
 
-### 3️⃣ Run the toolbox
+This terminal may stop responding during the installation; please be patient. If PsychoPy crashes when opening the package manager, run it with administrator rights.
 
-Open `src/begiBrainDemo.psyexp` in PsychoPy Builder and press **Run**. The configuration GUI opens first, where you choose the modules and tests to run.
+> **Note:** the stimulus images (`src/images/` and the affective images dataset) are not included in this repository. The tests that use them will not run without them.
 
-The GUI also sets up the session:
+## Usage
 
-- **General configuration**: language (Spanish, English or Basque: instructions and on-screen texts exist in all three), general tutorial (a single button-panel screen) and test tutorials; output screen and window mode; load / save the protocol (a JSON file with the GUI configuration).
-- **Window modes**:
-  - *Borderless full-screen window*, the default, covers the whole monitor at its native resolution and can be captured by Gazepoint or OBS. Its timing is worse: do not use it for saccades, antisaccades or reaction times.
-  - *Full screen* gives the best timing. Screen capture tools, such as Gazepoint's live view, cannot see it.
-  - *Small window* is for testing only.
-  - *Builder window* is the previous 1920×1080 window. Its size is in physical pixels, so on a 4K monitor it covers a quarter of the screen.
+Open `src/begiBrainDemo.psyexp` in PsychoPy Builder and press **Run**. The configuration GUI opens first.
 
-  The monitor and the mode are remembered on each computer.
-- **Load last protocol at start** (advanced options): when ticked, the protocol used in the session is loaded the next time the GUI opens. The window title then says so.
-- **Detected peripherals**: button box (BBTK), eye tracker, eye-tracker biometrics (a valid dial value in Gazepoint Control), DVS camera and EEG (not integrated yet). The panel checks them every 5 s.
+### Session options
 
-With Gazepoint Control running, PsychoPy also records the eye tracker. Next to the PsychoPy data it writes `<data>_gazepoint.csv`, with every sample on the PsychoPy clock, and `<data>_events.csv`, with the onset and offset of every routine. The same markers go to the Gazepoint `USER` field. This is an additional path: keep recording with Gazepoint Analysis, which the analysis pipeline reads. It can be turned off in the advanced options.
+![Configuration GUI, with its main areas numbered](docs/tutorial/A_gui_numbered.png)
 
-## 📩 Contact and Contributions
+*Main areas of the configuration GUI.*
 
-unai.sainz.bc@gmail.com
+- **Protocol:** a JSON file with the GUI configuration. With *Load last protocol at start* ticked, the last protocol used is loaded the next time the GUI opens, and the window title says so.
+- **Test order:** drag the selected tests or use the arrows. A module moves as a whole, and each test moves within its module. The GUI shows a warning if the threshold pre-test ends up after a block that needs its thresholds.
+- **Detected devices:** response pad, eye tracker, eye-tracker biometrics (a valid dial value in Gazepoint Control) and DVS camera, checked every 5 s. EEG is listed but not integrated yet.
+
+### Window modes
+
+The monitor and the window mode are remembered on each computer.
+
+- **Borderless full-screen window (default):** covers the whole monitor at its native resolution, and Gazepoint or OBS can capture it. Its timing is worse: do not use it for saccades, antisaccades or reaction times.
+- **Full screen:** gives the best timing. Screen capture tools, such as Gazepoint's live view, cannot see it.
+- **Small window:** for testing only.
+- **Builder window:** the previous 1920×1080 window. Its size is in physical pixels, so on a 4K monitor it covers a quarter of the screen.
+
+In every mode, the window never draws more images than the monitor shows. When it opens, it checks its frame rate, and if the driver ignores vertical sync it waits for the monitor's refresh before each image. The data file records `monitor_refresh_hz`, `flip_rate_measured` and `frame_pacing`.
+
+### Eye-tracker recording
+
+Start Gazepoint Control before the session: PsychoPy connects to it and records every sample. The onset and offset of every routine are also sent to the Gazepoint `USER` field. The recording can be turned off in the advanced options.
+
+### DVS camera recording (side project, in progress)
+
+The session can also be recorded with an event-based camera (Prophesee EVK4). The recording is integrated in the software, while the hardware setup is still being improved.
+
+1. Install the Metavision SDK in `C:\Program Files\Prophesee`.
+2. Close Metavision Studio, which otherwise holds the camera.
+3. In the GUI, tick the advanced option *Record DVS camera*. It is available only while the camera is detected.
+4. Optionally, choose a bias file next to the option (default: `src/config_data/biases.bias`).
+
+The camera records in its own process (`src/python_scripts/dvs_recorder.py`).
+
+### Output files
+
+`<data>` is the name of the PsychoPy data file of the session.
+
+| File | Content | Available since |
+|---|---|---|
+| `<data>_protocol_order.csv` | Order of the tests in the session, which the experiment reads | `v1.0.0-beta.1` |
+| `<data>_events.csv` | Onset and offset of every routine | `32c61d3` |
+| `<data>_gazepoint.csv` | Every eye-tracker and biometric sample, on the PsychoPy clock | `32c61d3` |
+| `<data>_dvs.raw` | Raw event stream of the DVS camera | `v1.0.0-beta.1` |
+| `<data>_dvs.bias` | Biases the camera had | `v1.0.0-beta.1` |
+| `<data>_dvs_sync.csv` | Camera clock against the PsychoPy clock. `dvs_recorder.dvs_to_psychopy()` converts camera timestamps, correcting offset and drift | `v1.0.0-beta.1` |
+| `<data>_dvs.csv` | One event per row (`x,y,p,t`, with `t` in camera microseconds, no header). Converted from the RAW file in the background after the session, and several times larger | `v1.0.0-beta.1` |
+
+## Project status
+
+BegiBrainTool is under active development. We are validating its components and establishing solid data collection protocols.
+
+Next steps:
+
+- Optimization of the modules and integration with databases.
+- Automated preprocessing and feature extraction pipelines.
+- Clinical validation with patients of different neurodegenerative profiles.
+- Improvement of the DVS camera hardware setup.
+- Implementation of Module 4 with synchronized EEG, and computational modeling with the UVA School of Data Science.
+- Release as an open-source tool for the scientific community.
+
+## Dissemination
+
+### Posters
+
+- **OHBM 2026:** Organization for Human Brain Mapping Annual Meeting, Bordeaux, France.
+- **AAIC 2025:** Alzheimer's Association International Conference, Toronto, Canada.
+
+### Talks
+
+BegiBrainTool and eye tracking for the early detection of neurodegenerative diseases have also been presented in talks in the Basque Country, for clinical and university audiences. Highlights:
+
+- *Uses of eye tracking*. MIND 2026 conference, Bilbao (2026).
+- *BegiBrainTool: cuantificando la visión para entender el cerebro*. Jornada de Neurociencia, Hospital de Basurto, Bilbao (Feb 2026).
+- *Eye Tracking for Early Detection of Neurodegenerative Diseases: Data Management, Feature Extraction and Predictive Analytics*. Master en Computación y Sistemas Inteligentes (Machine Learning course), Universidad de Deusto (Nov 2025).
+- *Eye tracking para la detección temprana de enfermedades neurodegenerativas*. Foro Vasco de Electromedicina, Escuela de Ingenieros de Bilbao (UPV/EHU) (Nov 2024).
+
+### Outreach
+
+- U. Sainz Lugarezaresti, [*Los ojos, una ventana al cerebro: lo que la visión puede contarnos sobre el alzhéimer y el párkinson*](https://www.fundacionmuyinteresante.org/los-ojos-una-ventana-al-cerebro-lo-que-la-vision-puede-contarnos-sobre-el-alzheimer-y-el-parkinson.html), Fundación Muy Interesante, December 2026 (in Spanish).
+
+## How to cite
+
+If you use BegiBrainTool in your work, please cite the repository (see [CITATION.cff](CITATION.cff)):
+
+U. Sainz-Lugarezaresti, A. Erramuzpe and I. Gabilondo, "BegiBrainTool: An Open-Source Modular Platform for Multidomain Visual, Oculomotor, and Autonomic Assessment," software, https://github.com/compneurobilbao/begibraintool.
+
+```bibtex
+@software{BegiBrainTool,
+  title = {{BegiBrainTool}: An Open-Source Modular Platform for Multidomain Visual, Oculomotor, and Autonomic Assessment},
+  author = {Sainz-Lugarezaresti, Unai and Erramuzpe, Asier and Gabilondo, Iñigo},
+  url = {https://github.com/compneurobilbao/begibraintool},
+  license = {GPL-3.0}
+}
+```
+
+The DOI and the reference to the article will be added when they are published.
+
+BegiBrainTool runs on PsychoPy. Please also cite PsychoPy, as its authors ask ([psychopy.org](https://www.psychopy.org/about/index.html)):
+
+> Peirce, J. W., Gray, J. R., Simpson, S., MacAskill, M. R., Höchenberger, R., Sogo, H., Kastman, E., Lindeløv, J. (2019). PsychoPy2: experiments in behavior made easy. *Behavior Research Methods*. [10.3758/s13428-018-01193-y](https://doi.org/10.3758/s13428-018-01193-y)
+
+## License
+
+BegiBrainTool is free software released under the [GNU General Public License v3.0](LICENSE) (GPL-3.0), the same license as [PsychoPy](https://www.psychopy.org), on which it is built.
+
+## Contact
+
+Researchers, clinicians and developers are welcome to contribute. Write to unai.sainz.bc@gmail.com.

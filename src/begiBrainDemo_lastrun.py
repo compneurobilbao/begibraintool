@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 This experiment was created using PsychoPy3 Experiment Builder (v2025.1.1),
-    on noviembre 19, 2026, at 12:36
+    on December 22, 2026, at 16:36
 If you publish work using this script the most relevant publication is:
 
     Peirce J, Gray JR, Simpson S, MacAskill M, Höchenberger R, Sogo H, Kastman E, Lindeløv JK. (2019) 
@@ -59,7 +59,8 @@ print("Modules:", modules)
 # window over the whole monitor that Gazepoint / OBS can capture (worse timing), a
 # small test window, or the Builder window as before. The GUI made the process DPI
 # aware, so the sizes are physical pixels; the monitor is measured again here.
-from screen_selection import window_kwargs, window_mode, keep_on_top
+from screen_selection import window_kwargs, window_mode, keep_on_top, limit_to_refresh
+WINDOW_PACING = {}     # filled when the window opens (screen_selection.limit_to_refresh)
 from peripherals import summary as peripherals_summary
 SCREEN_SELECTION = dict(my_gui.screen_selection)
 _bbt_window_init = visual.Window.__init__
@@ -70,6 +71,11 @@ def _window_on_selected_monitor(self, *args, **kwargs):
     _bbt_window_init(self, *args, **kwargs)
     if window_mode(SCREEN_SELECTION) == 'borderless':
         keep_on_top(self)
+    # Never draw more images than the monitor shows: if the window does not wait for the
+    # monitor refresh (some drivers ignore vertical sync outside full screen), each flip
+    # waits for the monitor's vertical blank. Measured once, about 0.2 s.
+    WINDOW_PACING.update(limit_to_refresh(self))
+    print('Frame pacing:', WINDOW_PACING)
 visual.Window.__init__ = _window_on_selected_monitor
 
 # Run 'Before Experiment' code from GLOBAL_VARIABLES_AND_FUNCTIONS
@@ -255,13 +261,22 @@ def get_threshold(test_var_name : str, results_csv_path):
 
     return threshold
 
+# Feedback of the practice trials in the session language
+FEEDBACK_TEXT = {
+    'ES': ('¡BIEN! ✓', 'MAL X'),
+    'EN': ('GOOD! ✓', 'WRONG X'),
+    'EU': ('ONDO! ✓', 'GAIZKI X'),
+}
+
 def show_feedback(feedback_txt, success):
+    session_language = general_config['language']['value'].upper()
+    text_correct, text_wrong = FEEDBACK_TEXT.get(session_language, FEEDBACK_TEXT['ES'])
     if success != -1 and success:
         feedback_txt.color = "green"
-        feedback_txt.setText("¡BIEN! ✓")
+        feedback_txt.setText(text_correct)
     elif success != -1 and not success:
         feedback_txt.color = "red"
-        feedback_txt.setText("MAL X")
+        feedback_txt.setText(text_wrong)
     else:
         feedback_txt.setText("")
     
@@ -345,6 +360,11 @@ def generate_staircase_test_graph(test_var_name: str, results_csv_path: str):
 # Gazepoint acquisition from PsychoPy (python_scripts/gazepoint_client.py).
 # sys.path already contains python_scripts (EXT_MODULE_SELECTION_GUI).
 from gazepoint_client import GazepointClient, loop_detail as gp_loop_detail
+
+# Run 'Before Experiment' code from DVS_RECORDING
+# DVS camera recording in its own process (python_scripts/dvs_recorder.py).
+# sys.path already contains python_scripts (EXT_MODULE_SELECTION_GUI).
+from dvs_recorder import DVSRecorder
 
 # Run 'Before Experiment' code from gabor_generator
 import numpy as np
@@ -1198,7 +1218,27 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
     thisExp.extraInfo['window_mode'] = window_mode(SCREEN_SELECTION)
     thisExp.extraInfo['window_screen'] = SCREEN_SELECTION.get('screen')
     thisExp.extraInfo['window_size_px'] = 'x'.join(str(int(v)) for v in win.size)
+    thisExp.extraInfo['monitor_refresh_hz'] = WINDOW_PACING.get('monitor_refresh_hz')
+    thisExp.extraInfo['flip_rate_measured'] = WINDOW_PACING.get('flip_rate_measured')
+    thisExp.extraInfo['frame_pacing'] = WINDOW_PACING.get('frame_pacing')
     thisExp.extraInfo['peripherals_detected'] = peripherals_summary(my_gui.peripherals_status)
+    
+    # Order of the tests chosen in the GUI (general_config['protocol_order'], saved with the
+    # protocol). One row per protocol step, written next to the data file; the PROTOCOL loop
+    # reads it (Conditions = $protocol_conditions_file). Loops of unselected tests do not run;
+    # the semantic tutorial goes just before the first selected semantic block
+    # (python_scripts/gui_config_manager.py: PROTOCOL_STEPS, session_protocol_steps).
+    import csv as _csv
+    from gui_config_manager import session_protocol_steps, selected_protocol_steps
+    protocol_order = general_config['protocol_order']['value']
+    protocol_conditions_file = filename + '_protocol_order.csv'
+    os.makedirs(os.path.dirname(os.path.abspath(protocol_conditions_file)), exist_ok=True)
+    with open(protocol_conditions_file, 'w', newline='', encoding='utf-8') as _f:
+        _w = _csv.writer(_f)
+        _w.writerow(['protocol_step'])
+        _w.writerows([_step] for _step in session_protocol_steps(protocol_order, modules))
+    thisExp.extraInfo['protocol_order'] = ' > '.join(selected_protocol_steps(protocol_order, modules))
+    print('Protocol order:', thisExp.extraInfo['protocol_order'])
     
     # Run 'Begin Experiment' code from GLOBAL_VARIABLES_AND_FUNCTIONS
     
@@ -1238,6 +1278,27 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
         gp.connect()      # False after 2 s if Gazepoint Control is not running: the experiment goes on
     thisExp.extraInfo['gazepoint_psychopy_recording'] = gp_enabled
     thisExp.extraInfo['gazepoint_api_connected'] = gp.connected
+    
+    # Run 'Begin Experiment' code from DVS_RECORDING
+    # =============================================================================
+    # DVS CAMERA (Prophesee EVK4): recording in its own process, so that decoding events
+    # never takes CPU time from the frame loop (python_scripts/dvs_recorder.py)
+    # =============================================================================
+    #   <datafile>_dvs.raw           native event stream (the raw data)
+    #   <datafile>_dvs.bias          biases the camera had while recording
+    #   <datafile>_dvs_sync.csv      camera time vs PsychoPy clock (dvs_recorder.sync_offset)
+    #   <datafile>_dvs.csv           events x, y, p, t; converted from the RAW file after the
+    #                                session, in the background
+    #   <datafile>_dvs_recorder.log  what the recorder did
+    # Advanced options 'Grabar cámara DVS' (dvs_recording) and its bias file (dvs_bias_file;
+    # empty = config_data/biases.bias). If the camera cannot record (not connected, Metavision
+    # Studio open...) the experiment goes on without it: extraInfo dvs_recording says why.
+    dvs_enabled = bool(advanced_config.get('dvs_recording', {}).get('value', False))
+    dvs = DVSRecorder(bias_file=advanced_config.get('dvs_bias_file', {}).get('value', ''))
+    if dvs_enabled:
+        dvs.start(filename)     # about 4 s: opens the camera, applies the biases, starts the RAW file
+    thisExp.extraInfo['dvs_recording'] = dvs.status
+    thisExp.extraInfo['dvs_bias_file'] = (dvs.bias_file or 'camera defaults') if dvs_enabled else ''
     
     
     # --- Initialize components for Routine "INSTRUCTIONS" ---
@@ -6641,6 +6702,15 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
     thisExp.addData('clock_offset_monotonic_minus_global', clock_offset)
     thisExp.addData('gazepoint_api_connected', gp.connected)
     
+    # Run 'Begin Routine' code from DVS_RECORDING
+    # PsychoPy clock for the DVS sync file: here, after ioHub has synced the clock (as the
+    # CLOCK_SYNC of GAZEPOINT_RECORDING)
+    if dvs.recording:
+        dvs.sync_clock(core.getTime)
+        gp.event('DVS_RECORDING', os.path.basename(dvs.raw_path))
+    elif dvs_enabled:
+        gp.event('DVS_NOT_RECORDING', dvs.status)
+    
     # store start times for CONFIGURATION_ROUTINE
     CONFIGURATION_ROUTINE.tStartRefresh = win.getFutureFlipTime(clock=globalClock)
     CONFIGURATION_ROUTINE.tStart = globalClock.getTime(format='float')
@@ -6769,7 +6839,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
         
         button_original_color = [-1.0000, 0.0039, -1.0000]  
         button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-        trial = thisExp.getCurrentTrial()
+        # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+        # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+        # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+        # off so that they do not add rows to the trial data.
+        trial = currentLoop.thisTrial
         
         instruction_no = 0
         messages_instructions = []
@@ -6779,6 +6853,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
             # TEXTOS
             txt = trial.get(f"instruction_{i}", None)
             if txt:  
+                # The duration shown is the one set in the GUI
+                txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                 messages_instructions.append(txt)
         
             # IMÁGENES
@@ -7290,7 +7366,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
             
             button_original_color = [-1.0000, 0.0039, -1.0000]  
             button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-            trial = thisExp.getCurrentTrial()
+            # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+            # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+            # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+            # off so that they do not add rows to the trial data.
+            trial = currentLoop.thisTrial
             
             instruction_no = 0
             messages_instructions = []
@@ -7300,6 +7380,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                 # TEXTOS
                 txt = trial.get(f"instruction_{i}", None)
                 if txt:  
+                    # The duration shown is the one set in the GUI
+                    txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                     messages_instructions.append(txt)
             
                 # IMÁGENES
@@ -7827,7 +7909,7 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
         method='sequential', 
         extraInfo=expInfo, 
         originPath=-1, 
-        trialList=data.importConditions('CSV_protocol_config_files/protocols/protocol_pilot.xlsx'), 
+        trialList=data.importConditions(protocol_conditions_file), 
         seed=None, 
     )
     thisExp.addLoop(PROTOCOL)  # add the loop to the experiment
@@ -7965,7 +8047,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -7975,6 +8061,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -8871,7 +8959,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         
                         button_original_color = [-1.0000, 0.0039, -1.0000]  
                         button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                        trial = thisExp.getCurrentTrial()
+                        # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                        # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                        # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                        # off so that they do not add rows to the trial data.
+                        trial = currentLoop.thisTrial
                         
                         instruction_no = 0
                         messages_instructions = []
@@ -8881,6 +8973,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                             # TEXTOS
                             txt = trial.get(f"instruction_{i}", None)
                             if txt:  
+                                # The duration shown is the one set in the GUI
+                                txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                                 messages_instructions.append(txt)
                         
                             # IMÁGENES
@@ -9739,7 +9833,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -9749,6 +9847,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -10601,7 +10701,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -10611,6 +10715,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -11807,7 +11913,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -11817,6 +11927,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -12807,7 +12919,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -12817,6 +12933,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -13804,7 +13922,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -13814,6 +13936,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -14804,7 +14928,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -14814,6 +14942,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -15801,7 +15931,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -15811,6 +15945,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -16824,7 +16960,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -16834,6 +16974,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -17839,7 +17981,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -17849,6 +17995,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -18930,7 +19078,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -18940,6 +19092,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -19577,7 +19731,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -19587,6 +19745,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -20315,7 +20475,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -20325,6 +20489,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -21284,7 +21450,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -21294,6 +21464,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -22123,7 +22295,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -22133,6 +22309,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -22976,7 +23154,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -22986,6 +23168,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -23887,7 +24071,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -23897,6 +24085,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -24484,10 +24674,13 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                             dot_2.pos = defined_xy[target_idx]
                             
                             # --- Compute angle from trajectory ---
-                            if stim_frame_idx > 0:
-                                x_prev, y_prev = defined_xy[stim_frame_idx - 1]
-                                dx = x - x_prev
-                                dy = y - y_prev
+                            # Direction of the dot along the predefined trajectory, between its previous and its
+                            # current point (target_idx is the trajectory index, stim_frame_idx counts frames)
+                            if target_idx > 0:
+                                x_prev, y_prev = defined_xy[target_idx - 1]
+                                x_cur, y_cur = defined_xy[target_idx]
+                                dx = x_cur - x_prev
+                                dy = y_cur - y_prev
                                 # Protect against zero movement
                                 if dx != 0 or dy != 0:
                                     current_angle = math.atan2(dy, dx)
@@ -24583,6 +24776,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     t_now = globalClock.getTime()
                     x, y = dot_2.pos
+                    
+                    # More frames than reserved (real frame rate above the one measured at the start): double
+                    # the buffer instead of overflowing
+                    if stim_frame_idx >= stim_traj.shape[0]:
+                        stim_traj = np.concatenate([stim_traj, np.empty_like(stim_traj)])
                     
                     stim_traj[stim_frame_idx, 0] = t_now
                     stim_traj[stim_frame_idx, 1] = x
@@ -24795,7 +24993,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -24805,6 +25007,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -25707,7 +25911,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -25717,6 +25925,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -26559,7 +26769,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -26569,6 +26783,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -27514,7 +27730,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                     
                     button_original_color = [-1.0000, 0.0039, -1.0000]  
                     button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-                    trial = thisExp.getCurrentTrial()
+                    # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+                    # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+                    # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+                    # off so that they do not add rows to the trial data.
+                    trial = currentLoop.thisTrial
                     
                     instruction_no = 0
                     messages_instructions = []
@@ -27524,6 +27744,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
                         # TEXTOS
                         txt = trial.get(f"instruction_{i}", None)
                         if txt:  
+                            # The duration shown is the one set in the GUI
+                            txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                             messages_instructions.append(txt)
                     
                         # IMÁGENES
@@ -28343,7 +28565,11 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
         
         button_original_color = [-1.0000, 0.0039, -1.0000]  
         button_pressed_color = [-1.0000, -0.2157, -1.0000]  
-        trial = thisExp.getCurrentTrial()
+        # Row of this instruction loop. currentLoop is set by Builder to the innermost loop on
+        # every iteration. thisExp.getCurrentTrial() is not used: from PsychoPy versions newer than
+        # 2025.1.1 it only looks at loops with "Is trials" ticked, and the instruction loops have it
+        # off so that they do not add rows to the trial data.
+        trial = currentLoop.thisTrial
         
         instruction_no = 0
         messages_instructions = []
@@ -28353,6 +28579,8 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
             # TEXTOS
             txt = trial.get(f"instruction_{i}", None)
             if txt:  
+                # The duration shown is the one set in the GUI
+                txt = txt.replace('{resting_time}', str(eye_tracking_resting_state_time))
                 messages_instructions.append(txt)
         
             # IMÁGENES
@@ -28784,6 +29012,9 @@ def run(expInfo, thisExp, win, globalClock=None, thisSession=None):
     
     # Run 'End Experiment' code from GAZEPOINT_RECORDING
     gp.stop()   # closes the CSVs (also registered with atexit, e.g. after Esc)
+    
+    # Run 'End Experiment' code from DVS_RECORDING
+    dvs.stop()   # closes the RAW file (also registered with atexit); the CSV follows in the background
     
     
     # mark experiment as finished

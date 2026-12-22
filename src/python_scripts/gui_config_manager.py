@@ -8,6 +8,93 @@ from tkinter import filedialog, messagebox
 CONFIG_FILE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
                                             "config_data", "last_protocol_selection.json"))
 
+# =============================================================================
+# PROTOCOL ORDER
+# =============================================================================
+# Steps of the PROTOCOL loop of begiBrainDemo.psyexp (its `protocol_step` column) and the
+# GUI test that enables each one: every loop runs only when its test is selected and
+# protocol_step is its step. The order is chosen in the GUI ("Orden de las pruebas"),
+# saved with the protocol in general_config["protocol_order"] and written for each session
+# to <data>_protocol_order.csv, which the PROTOCOL loop reads. The default order is the
+# pilot protocol (formerly CSV_protocol_config_files/protocols/protocol_pilot.xlsx).
+# Each step appears once (no repetitions) and the steps of a module stay together.
+PROTOCOL_STEPS = {
+    "M1_PRETEST": ("module_1", "pretest"),
+    "M1_BL1_SF": ("module_1", "test_1"),
+    "M1_BL2_CONTRAST": ("module_1", "test_3"),
+    "M1_BL3_COLOR": ("module_1", "test_2"),
+    "M1_BL4_SEMANTIC_SF": ("module_1", "test_4"),
+    "M1_BL5_SEMANTIC_CONTRAST": ("module_1", "test_5"),
+    "M1_BL6_SEMANTIC_COLOR": ("module_1", "test_6"),
+    "M2_RESTING_AND_FIXATION": ("module_2", "test_1"),
+    "M2_FFT": ("module_2", "test_2"),
+    "M2_SACCADES": ("module_2", "test_3"),
+    "M2_SMOOTH_PURSUIT": ("module_2", "test_4"),
+    "M2_STATIC_VS": ("module_2", "test_5"),
+    "M2_DYNAMIC_VS": ("module_2", "test_6"),
+    "M3_PUPILLOMETRY": ("module_3", "test_1"),
+    "M3_AFFECTIVE_IMAGES": ("module_3", "test_2"),
+}
+DEFAULT_PROTOCOL_ORDER = list(PROTOCOL_STEPS)
+PRETEST_STEP = "M1_PRETEST"
+SEMANTIC_STEPS = ("M1_BL4_SEMANTIC_SF", "M1_BL5_SEMANTIC_CONTRAST", "M1_BL6_SEMANTIC_COLOR")
+# blocks that read the participant's thresholds file written by the pre-test
+THRESHOLD_STEPS = ("M1_BL1_SF", "M1_BL2_CONTRAST", "M1_BL3_COLOR") + SEMANTIC_STEPS
+# not a test: runs just before the first selected semantic block (session_protocol_steps)
+SEMANTIC_TUTORIAL_STEP = "M1_TUTORIAL_SEMANTIC"
+
+
+def step_module(step):
+    return PROTOCOL_STEPS[step][0]
+
+
+def normalize_protocol_order(order):
+    """Valid order: every step once and the steps of each module together. Unknown and
+    repeated steps are dropped; modules keep the order of their first appearance; missing
+    steps go at the end of their module and missing modules at the end, in default order."""
+    seen, steps = set(), []
+    for s in order or []:
+        if s in PROTOCOL_STEPS and s not in seen:
+            seen.add(s)
+            steps.append(s)
+    result = []
+    for m in dict.fromkeys(step_module(s) for s in steps + DEFAULT_PROTOCOL_ORDER):
+        result += [s for s in steps if step_module(s) == m]
+        result += [s for s in DEFAULT_PROTOCOL_ORDER if step_module(s) == m and s not in seen]
+    return result
+
+
+def step_selected(step, mods):
+    mk, tk = PROTOCOL_STEPS[step]
+    return bool(mods[mk]["tests"][tk].get("selected"))
+
+
+def selected_protocol_steps(order, mods):
+    """Selected tests in the order they will run."""
+    return [s for s in normalize_protocol_order(order) if step_selected(s, mods)]
+
+
+def pretest_order_warning(order, mods):
+    """Selected module 1 blocks that would run before the selected pre-test. They read the
+    participant's thresholds file, which the pre-test writes, so they would use the
+    thresholds of a previous visit or the standard values. Empty list: no problem."""
+    sel = selected_protocol_steps(order, mods)
+    if PRETEST_STEP not in sel:
+        return []
+    return [s for s in sel[:sel.index(PRETEST_STEP)] if s in THRESHOLD_STEPS]
+
+
+def session_protocol_steps(order, mods):
+    """Rows of the PROTOCOL loop for a session: every step in the chosen order (the loops
+    of unselected tests do not run, as before) plus the semantic tutorial just before the
+    first selected semantic block (the first semantic block if none is selected)."""
+    steps = normalize_protocol_order(order)
+    semantic = [s for s in steps if s in SEMANTIC_STEPS]
+    target = next((s for s in semantic if step_selected(s, mods)), semantic[0])
+    i = steps.index(target)
+    return steps[:i] + [SEMANTIC_TUTORIAL_STEP] + steps[i:]
+
+
 
 general_config = {
     "language": {
@@ -54,6 +141,22 @@ general_config = {
             "es": "Tutorial de los experimentos específicos (únicamente para los que tengan tutorial disponible).",
             "en": "Specific experiment tutorial (only for those with available tutorial).",
             "eu": "Esperimentu zehatzaren tutoriala (eskuragarri dagoen tutoriala dutenentzat bakarrik)."
+        }
+    },
+    "protocol_order": {
+        # list of PROTOCOL_STEPS; edited with the "Orden de las pruebas" window, not a field
+        "value": list(DEFAULT_PROTOCOL_ORDER),
+        "default": list(DEFAULT_PROTOCOL_ORDER),
+        "type": list,
+        "variable_display_name": {
+            "es": "Orden de las pruebas",
+            "en": "Test order",
+            "eu": "Proben ordena"
+        },
+        "tooltip": {
+            "es": "Orden en que se hacen las pruebas seleccionadas. Se guarda con el protocolo.",
+            "en": "Order in which the selected tests run. Saved with the protocol.",
+            "eu": "Hautatutako proben ordena. Protokoloarekin gordetzen da."
         }
     },
     # "modules": {
@@ -191,6 +294,50 @@ advanced_config = {
             "es": "Grabar Gazepoint desde PsychoPy",
             "en": "Record Gazepoint from PsychoPy",
             "eu": "Grabatu Gazepoint PsychoPy-tik"
+        }
+    },
+    "dvs_recording": {
+        "value": False,
+        "default": False,
+        "type": bool,
+        "options": [True, False],
+        "requires_peripheral": "dvs_camera",    # enabled only while the DVS camera is detected
+        "tooltip": {
+            "es": "Graba la sesión con la cámara DVS (Prophesee EVK4) además del eye tracker: "
+                  "<datos>_dvs.raw (datos crudos), <datos>_dvs.csv (eventos x, y, p, t; se convierte "
+                  "al terminar) y <datos>_dvs_sync.csv (reloj de la cámara frente al de PsychoPy). "
+                  "Solo se puede marcar si el panel de periféricos detecta la cámara. Cierra Metavision "
+                  "Studio antes de empezar.",
+            "en": "Record the session with the DVS camera (Prophesee EVK4) as well as the eye tracker: "
+                  "<data>_dvs.raw (raw data), <data>_dvs.csv (events x, y, p, t; converted at the end) "
+                  "and <data>_dvs_sync.csv (camera clock vs PsychoPy clock). Only available while the "
+                  "peripherals panel detects the camera. Close Metavision Studio before starting.",
+            "eu": "Saioa DVS kamerarekin ere grabatzen du (Prophesee EVK4): <datuak>_dvs.raw, "
+                  "<datuak>_dvs.csv eta <datuak>_dvs_sync.csv. Periferikoen panelak kamera detektatzen "
+                  "badu bakarrik. Itxi Metavision Studio hasi aurretik."
+        },
+        "variable_display_name": {
+            "es": "Grabar cámara DVS",
+            "en": "Record DVS camera",
+            "eu": "Grabatu DVS kamera"
+        }
+    },
+    "dvs_bias_file": {
+        "value": "",
+        "default": "",
+        "type": "bias_file",
+        "inline_with": "dvs_recording",         # drawn in the row of dvs_recording, after it
+        "tooltip": {
+            "es": "Archivo de bias de la cámara DVS (opcional, formato de Metavision Studio). "
+                  "Sin elegir: config_data/biases.bias. Clic para elegir otro.",
+            "en": "Bias file of the DVS camera (optional, Metavision Studio format). "
+                  "If none is chosen: config_data/biases.bias. Click to choose another one.",
+            "eu": "DVS kameraren bias fitxategia (aukerakoa). Hautatu gabe: config_data/biases.bias."
+        },
+        "variable_display_name": {
+            "es": "Bias",
+            "en": "Bias",
+            "eu": "Bias"
         }
     },
     # "tutorial": {
@@ -716,7 +863,7 @@ modules = {
                     "en": "Smooth pursuit (eye-tracking)",
                     "eu": "Jarraipen leuna (eye-tracking)"
                 },
-                "gif_source":"C:\\Users\\akoun\\Desktop\\Biocruces\\begibraintool\\src\\images\\gui_images\\module_1_example_2_compressed.gif",
+                "gif_source": "images/gui_images/module_1_example_2_compressed.gif",   # relative to src
                 "config": {
                     "defined_trajectory": {
                         "value": True,

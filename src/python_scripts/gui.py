@@ -11,6 +11,7 @@ El código debe ser en ingles (nombres de variables)
 
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, colorchooser
+import tkinter.font as tkfont
 from PIL import Image, ImageTk, ImageSequence
 import json
 import os
@@ -21,6 +22,7 @@ import time
 import gui_config_manager
 import peripherals          # detected peripherals panel (USB + Gazepoint Control)
 import screen_selection     # output monitor and window mode of the experiment
+import dvs_recorder         # DVS camera recording (default bias file, Metavision Studio check)
 import matplotlib.colors as mcolors
 
 ##############################################################
@@ -47,6 +49,7 @@ TITLE_SIZE = 60
 PANEL_TITLE_SIZE = 15 
 TEXT_SIZE = 11
 TOOLTIP_SIZE = 10
+TOOLTIP_DELAY_MS = 400   # pointer still over a widget this long before its tooltip shows
 
 SHOW_GIF_TOOLTIPS = True
 TOOLTIP_GIF_SCALE = 0.2 # Scale factor for tooltip GIFs
@@ -64,6 +67,25 @@ GIF_CACHE = {}  # Cache por ruta
 
 # Last monitor / window mode chosen in the GUI. A setting of this computer, not of the
 # protocol: it is not saved in the protocol JSON.
+# src folder: images and data paths are relative to it, so the GUI works in any copy
+SRC_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir))
+
+
+def resolve_src_path(path):
+    """Image path for the GUI: a relative path is taken from src; an absolute path that does
+    not exist (e.g. saved in an old protocol on another computer) is looked up by its file
+    name in src/images/gui_images and src/images. Returns the path to try (None if empty)."""
+    if not path:
+        return None
+    candidates = [path if os.path.isabs(path) else os.path.join(SRC_DIR, path)]
+    name = os.path.basename(str(path).replace("\\", "/"))
+    candidates += [os.path.join(SRC_DIR, "images", "gui_images", name), os.path.join(SRC_DIR, "images", name)]
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return os.path.normpath(candidate)
+    return candidates[0]
+
+
 SCREEN_SELECTION_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir,
                                      "config_data", "last_screen_selection.json")
 PERIPHERALS_REFRESH_MS = 5000   # how often the peripherals panel checks the devices again
@@ -77,6 +99,26 @@ UI_SCALE = 1.0  # set by BegibraintoolGUI
 
 def scaled_font(base_size, weight="normal", family="Arial"):
         return (family, int(base_size * FONT_SCALE), weight)
+
+def place_tooltip(tip, widget):
+    """Put a tooltip window next to `widget`, never on top of it: below the widget, or above
+    it if there is no room below, and inside the application window horizontally. A tooltip
+    over its widget sits under the mouse pointer and takes the clicks (the buttons seemed
+    not to react)."""
+    tip.update_idletasks()
+    tw, th = tip.winfo_reqwidth(), tip.winfo_reqheight()
+    window = widget.winfo_toplevel()
+    left, top = window.winfo_rootx(), window.winfo_rooty()
+    right, bottom = left + window.winfo_width(), top + window.winfo_height()
+    gap = int(4 * UI_SCALE)
+    x = widget.winfo_rootx() + int(10 * UI_SCALE)
+    y = widget.winfo_rooty() + widget.winfo_height() + gap
+    if x + tw > right:
+        x = max(left, right - tw)
+    if y + th > bottom and widget.winfo_rooty() - th - gap >= top:
+        y = widget.winfo_rooty() - th - gap
+    tip.geometry(f"+{x}+{y}")
+
 
 def _normalize_color(color_str):
     try:
@@ -154,7 +196,11 @@ class TopBanner:
         self.title_label.grid(row=0, column=0, sticky="nsew")
 
     def _build_right(self):
-        self.right = tk.Frame(self.parent, bg=self.bg, width=self.logo_size[0], height=self.logo_size[1])
+        # wide enough for the Run button with the estimated time ("999 min" at most)
+        run_font = scaled_font(16, "bold")
+        width = max(self.logo_size[0], tkfont.Font(font=run_font).measure("⏱️ 999 min") + int(70 * UI_SCALE))
+        self.parent.grid_columnconfigure(2, weight=0, minsize=width + 20)
+        self.right = tk.Frame(self.parent, bg=self.bg, width=width, height=self.logo_size[1])
         self.right.grid(row=0, column=2, sticky="nsew", padx=(10, 10), pady=10)
         self.right.grid_propagate(False)
 
@@ -162,11 +208,11 @@ class TopBanner:
         self.right.grid_rowconfigure(1, weight=1)
         self.right.grid_columnconfigure(0, weight=1)
 
-        # Botón Run
-        run_btn = tk.Button(
+        # Botón Run, with the estimated time of the selected tests (set_time)
+        self.run_btn = run_btn = tk.Button(
             self.right,
-            text="▶ Run",
-            font=scaled_font(20, "bold"),
+            text="▶ Run\n⏱️ 0 min",
+            font=run_font,
             bg="#27ae60",
             fg="white",
             activebackground="#2ecc71",
@@ -176,10 +222,10 @@ class TopBanner:
         run_btn.grid(row=1, column=0, sticky="nsew", padx=15, pady=15)
 
     # ---------------- public helpers ----------------
-    def update_time_label(self):
-        """Llamar cuando cambie la selección de tests para refrescar el tiempo."""
-        if hasattr(self, "time_label"):
-            self.time_label.config(text=self._time_text())
+    def set_time(self, minutes):
+        """Estimated time of the selected tests, shown inside the Run button."""
+        if hasattr(self, "run_btn"):
+            self.run_btn.config(text=f"▶ Run\n⏱️ {minutes} min")
 
 class GeneralConfigPanel:
     """
@@ -187,7 +233,8 @@ class GeneralConfigPanel:
     - Left column: every general_config item (language, general and specific tutorial).
     - Middle column: screen configuration, i.e. output monitor and window mode
       (python_scripts/screen_selection.py), kept in the `screen_selection_dict` given.
-    - Right column: load / save protocol buttons and the estimated time.
+    - Right column: load / save protocol and test order buttons. The estimated time goes
+      to the Run button (on_time).
     - Supports 'radio_button', bool, str (with options => Combobox), and 'file_path' types.
     - Localizes labels/tooltips using general_config["language"].
     - Keeps general_config[...] ["value"] in sync with UI.
@@ -207,6 +254,11 @@ class GeneralConfigPanel:
     BUTTON_TEXTS = {
         "load": {"es": "📂 Cargar protocolo", "en": "📂 Load protocol", "eu": "📂 Kargatu protokoloa"},
         "save": {"es": "💾 Guardar protocolo", "en": "💾 Save protocol", "eu": "💾 Gorde protokoloa"},
+        "order": {"es": "↕ Orden de las pruebas", "en": "↕ Test order", "eu": "↕ Proben ordena"},
+        "order_tip": {
+            "es": "Abre una ventana para ordenar las pruebas seleccionadas. El orden se guarda con el protocolo.",
+            "en": "Opens a window to order the selected tests. The order is saved with the protocol.",
+            "eu": "Hautatutako probak ordenatzeko leihoa irekitzen du. Ordena protokoloarekin gordetzen da."},
         "load_tip": {
             "es": "Carga un protocolo guardado: fichero JSON con la configuración de la GUI "
                   "(idioma, tutoriales, tests seleccionados y opciones).",
@@ -222,12 +274,14 @@ class GeneralConfigPanel:
     }
 
     def __init__(self, parent, general_config_dict, tooltip_factory, on_run=None, on_load=None, compute_time_fn=None, on_language_change=None,
-                 screens=None, screen_selection_dict=None):
+                 screens=None, screen_selection_dict=None, on_order=None, on_time=None):
         self.parent = parent
         self.general_config = general_config_dict
         self.create_tooltip = tooltip_factory
         self.on_run = on_run or (lambda cfg: print("Run with config:", cfg))
         self.on_load = on_load or (lambda: print("Load config not connected"))
+        self.on_order = on_order or (lambda: print("Test order window not connected"))
+        self.on_time = on_time or (lambda minutes: None)    # shows the estimated time (Run button)
         self.compute_estimated_time = compute_time_fn or (lambda modules: 0)
         self.on_language_change = on_language_change or (lambda: None)
         self.screens = screens or screen_selection.detect_screens()
@@ -266,12 +320,12 @@ class GeneralConfigPanel:
     
     def update_time(self):
         """
-        Updates the estimated time label using external compute_estimated_time().
+        Estimated time of the selected tests (compute_estimated_time), shown by on_time in
+        the Run button.
         """
         try:
-            
             total = self.compute_estimated_time(gui_config_manager.modules)
-            self.time_label.config(text=f"⏱️ {total} min")
+            self.on_time(total)
         except Exception as e:
             print(f"[ERROR] Estimating time: {e}")
 
@@ -318,6 +372,8 @@ class GeneralConfigPanel:
             keys.remove("language")
             keys.insert(0, "language")
         for key in keys:
+            if self.general_config[key].get("type") is list:
+                continue    # protocol_order: edited in its own window (button "Orden de las pruebas")
             self._create_field(fields_col, key, self.general_config[key])
 
         # 🔹 Screen configuration (output monitor + window mode) in the freed column
@@ -401,39 +457,48 @@ class GeneralConfigPanel:
         load_btn = tk.Button(
             parent,
             text=T["load"].get(lang, T["load"]["en"]),
-            font=scaled_font(12, "bold"),
+            font=scaled_font(11, "bold"),
+            pady=0,
             bg="#2980b9",
             fg="white",
             activebackground="#3498db",
             activeforeground="white",
             command=self.on_load
         )
-        load_btn.pack(fill="x", pady=(4, 2))
+        load_btn.pack(fill="x", pady=(2, 1))
         self.create_tooltip(load_btn, T["load_tip"].get(lang, T["load_tip"]["en"]))
 
         # Botón Guardar protocolo 💾
         save_btn = tk.Button(
             parent,
             text=T["save"].get(lang, T["save"]["en"]),
-            font=scaled_font(12, "bold"),
+            font=scaled_font(11, "bold"),
+            pady=0,
             bg="#27ae60",
             fg="white",
             activebackground="#2ecc71",
             activeforeground="white",
             command=gui_config_manager.save_configuration_to_file,
         )
-        save_btn.pack(fill="x", pady=2)
+        save_btn.pack(fill="x", pady=1)
         self.create_tooltip(save_btn, T["save_tip"].get(lang, T["save_tip"]["en"]))
 
-        # Tiempo estimado grande ⏱️
-        self.time_label = tk.Label(
+        # Botón Orden de las pruebas ↕
+        order_btn = tk.Button(
             parent,
-            text="⏱️ 0 min",
-            font=scaled_font(15, "bold"),
-            fg="black",
-            background=self.BG
+            text=T["order"].get(lang, T["order"]["en"]),
+            font=scaled_font(11, "bold"),
+            pady=0,
+            bg="#8e44ad",
+            fg="white",
+            activebackground="#9b59b6",
+            activeforeground="white",
+            command=self.on_order,
         )
-        self.time_label.pack(pady=(2, 0))
+        order_btn.pack(fill="x", pady=(1, 2))
+        self.create_tooltip(order_btn, T["order_tip"].get(lang, T["order_tip"]["en"]))
+
+        # (the estimated time is shown in the Run button)
 
     def _create_field(self, parent, key, cfg):
         ftype = cfg.get("type")
@@ -1057,6 +1122,8 @@ class AdvancedOptionsPanel:
         self.num_columns = num_columns
         self.fill_parent = fill_parent        # True: take the whole height of the parent (main window row)
         self.vars = {}  # key -> tk.Variable
+        self.widgets = {}               # key -> widget enabled/disabled by _update_states
+        self.peripherals_status = {}    # last result of the peripherals panel (set_peripherals)
 
         self.BG = "#f7f7f7"
         self.FONT_TITLE = scaled_font(12, "bold")
@@ -1106,15 +1173,17 @@ class AdvancedOptionsPanel:
             col.pack(side="left", expand=True, fill="both", padx=5)
             self.columns.append(col)
 
-        # Distribute items into columns
-        keys = list(self.config.keys())
+        # Distribute items into columns (items drawn inside another item's row do not count)
+        keys = [k for k in self.config if not self.config[k].get("inline_with")]
         per_column = (len(keys) + self.num_columns - 1) // self.num_columns
 
+        self.widgets = {}
         for idx, key in enumerate(keys):
             col_idx = idx // per_column
             col = self.columns[col_idx]
             cfg = self.config[key]
             self._create_field(col, key, cfg)
+        self._update_states()
 
     def _create_field(self, parent, key, cfg):
         field_type = cfg.get("type")
@@ -1141,10 +1210,15 @@ class AdvancedOptionsPanel:
             var = tk.BooleanVar(value=current_value)
             cb = ttk.Checkbutton(block, text=label_text, variable=var)
             cb.pack(side="left")
-            cb.config(command=lambda k=key, v=var: self._update_value(k, v.get()))
+            cb.config(command=lambda k=key, v=var: (self._update_value(k, v.get()), self._update_states()))
             self.create_tooltip(cb, self._tooltip(cfg))
             self.vars[key] = var
+            self.widgets[key] = cb
             self._update_value(key, var.get())
+            # items drawn in this row (e.g. the bias file of the DVS camera)
+            for inline_key, inline_cfg in self.config.items():
+                if inline_cfg.get("inline_with") == key:
+                    self._create_inline(block, inline_key, inline_cfg)
         
         # ======== COLOR PICKER =========
         elif field_type == "color":
@@ -1205,6 +1279,60 @@ class AdvancedOptionsPanel:
             self.vars[key] = var
             self._update_value(key, var.get())
 
+    BIAS_DIALOG_TITLE = {"es": "Archivo de bias de la cámara DVS", "en": "DVS camera bias file",
+                         "eu": "DVS kameraren bias fitxategia"}
+
+    def _create_inline(self, block, key, cfg):
+        """Button for a file chosen in the row of another item (type 'bias_file')."""
+        if cfg.get("type") != "bias_file":
+            return
+        path = cfg.get("value") or ""
+        shown = os.path.basename(path or dvs_recorder.DEFAULT_BIAS_FILE)
+        btn = ttk.Button(block, text=f"⚙ {self._vname(key, cfg)}: {shown}",
+                         command=lambda k=key: self._choose_bias_file(k))
+        btn.pack(side="left", padx=(int(10 * UI_SCALE), 0))
+        self.create_tooltip(btn, self._tooltip(cfg) + "\n" + (path or dvs_recorder.DEFAULT_BIAS_FILE))
+        self.widgets[key] = btn
+
+    def _choose_bias_file(self, key):
+        cfg = self.config[key]
+        current = cfg.get("value") or dvs_recorder.DEFAULT_BIAS_FILE
+        lang = self.get_lang()
+        path = filedialog.askopenfilename(
+            parent=self.frame,
+            title=self.BIAS_DIALOG_TITLE.get(lang, self.BIAS_DIALOG_TITLE["en"]),
+            initialdir=os.path.dirname(current),
+            filetypes=[("Bias (*.bias)", "*.bias"), ("*.*", "*.*")])
+        if path:
+            self._update_value(key, os.path.normpath(path))
+            self.refresh_language()     # rebuild: button text and tooltip show the new file
+
+    def set_peripherals(self, status):
+        """Peripherals found (PeripheralsPanel): enables the options that need one."""
+        self.peripherals_status = dict(status or {})
+        self._update_states()
+
+    def _peripheral_ok(self, name):
+        return self.peripherals_status.get(name, {}).get("state") == peripherals.STATE_OK
+
+    def _update_states(self):
+        """Enable each widget only if its peripheral is detected and, for an item drawn in
+        another item's row, only if that item is ticked (and available)."""
+        for key, widget in self.widgets.items():
+            cfg = self.config.get(key, {})
+            enabled = True
+            if cfg.get("requires_peripheral"):
+                enabled = self._peripheral_ok(cfg["requires_peripheral"])
+            owner = cfg.get("inline_with")
+            if owner:
+                owner_cfg = self.config.get(owner, {})
+                enabled = bool(owner_cfg.get("value")) and (
+                    not owner_cfg.get("requires_peripheral") or self._peripheral_ok(owner_cfg["requires_peripheral"]))
+            try:
+                widget.state(["!disabled"] if enabled else ["disabled"])
+            except tk.TclError:
+                pass
+
     def _pick_color(self, key, var, preview_widget):
         """Abre el selector de color y actualiza el valor del campo."""
         initial_color = var.get() or "#000000"
@@ -1240,9 +1368,10 @@ class PeripheralsPanel:
         "checked": {"es": "Comprobado a las {}", "en": "Checked at {}", "eu": "Egiaztatua: {}"},
     }
 
-    def __init__(self, parent, get_current_language):
+    def __init__(self, parent, get_current_language, on_update=None):
         self.parent = parent
         self.get_lang = get_current_language
+        self.on_update = on_update or (lambda status: None)   # called with each new result
         self.BG = "#f7f7f7"
         self.status = {}          # last peripherals.detect_all() result
         self.checked_at = None
@@ -1277,6 +1406,7 @@ class PeripheralsPanel:
         self.refresh_btn.pack(side="right", padx=(0, 10))
         self.refresh_btn.bind("<Enter>", lambda e: self._show_tip(self.refresh_btn, None))
         self.refresh_btn.bind("<Leave>", lambda e: self._hide_tip())
+        self.refresh_btn.bind("<ButtonPress>", lambda e: self._hide_tip(), add="+")
         tk.Label(
             header,
             text="DETECTED PERIPHERALS",
@@ -1353,6 +1483,7 @@ class PeripheralsPanel:
                     self.status = result
                     self.checked_at = time.strftime("%H:%M:%S")
                 self._apply()
+                self.on_update(self.status)
                 if self._next_job is not None:
                     self.parent.after_cancel(self._next_job)
                 self._next_job = self.parent.after(PERIPHERALS_REFRESH_MS, self.refresh)
@@ -1372,11 +1503,13 @@ class PeripheralsPanel:
             info = self.status.get(key)
             text = info["detail"].get(self.get_lang(), info["detail"]["en"]) if info else self._t("checking")
         tip = tk.Toplevel(widget)
+        tip.withdraw()
         tip.wm_overrideredirect(True)
         tip.config(bg="#ffffe0")
         tk.Label(tip, text=text, bg="#ffffe0", justify="left", wraplength=int(320 * UI_SCALE),
                  font=scaled_font(TOOLTIP_SIZE, "bold", family="tahoma"), padx=6, pady=5).pack()
-        tip.geometry(f"+{widget.winfo_rootx() + 20}+{widget.winfo_rooty() + 20}")
+        place_tooltip(tip, widget)   # next to the widget, never on top of it
+        tip.deiconify()
         self._tip = tip
 
     def _hide_tip(self):
@@ -1523,6 +1656,259 @@ class ModuleAdvancedWindow:
         val = var.get() if value is None else value
         cfg["value"] = val
 
+class ProtocolOrderWindow:
+    """Window "Orden de las pruebas": order of the selected tests, kept in
+    general_config["protocol_order"] (steps of gui_config_manager.PROTOCOL_STEPS) and saved
+    with the protocol.
+
+    The selected tests are shown grouped by module. A module moves with all its tests and a
+    test moves only inside its module, so the steps of a module stay together. Drag with the
+    mouse or use the arrows. Tests that are not selected keep their place in the full order
+    and come back there if they are selected later. Nothing changes until OK."""
+    TEXTS = {
+        "title": {"es": "Orden de las pruebas", "en": "Test order", "eu": "Proben ordena"},
+        "hint": {
+            "es": "Arrastra con el ratón o usa las flechas. Un módulo se mueve con todas sus pruebas "
+                  "y cada prueba se mueve dentro de su módulo. Solo aparecen las pruebas seleccionadas.",
+            "en": "Drag with the mouse or use the arrows. A module moves with all its tests and each "
+                  "test moves within its module. Only the selected tests are shown.",
+            "eu": "Arrastatu saguarekin edo erabili geziak. Modulu bat bere proba guztiekin mugitzen da, "
+                  "eta proba bakoitza bere moduluaren barruan. Hautatutako probak bakarrik agertzen dira."},
+        "up": {"es": "▲ Subir", "en": "▲ Up", "eu": "▲ Igo"},
+        "down": {"es": "▼ Bajar", "en": "▼ Down", "eu": "▼ Jaitsi"},
+        "default": {"es": "Orden por defecto", "en": "Default order", "eu": "Ordena lehenetsia"},
+        "cancel": {"es": "Cancelar", "en": "Cancel", "eu": "Utzi"},
+        "ok": {"es": "Aceptar", "en": "OK", "eu": "Ados"},
+        "empty": {"es": "No hay pruebas seleccionadas.", "en": "No tests selected.",
+                  "eu": "Ez dago probarik hautatuta."},
+        "warning": {
+            "es": "⚠ «{pre}» va después de: {tests}. Esas pruebas usarán los umbrales de una visita "
+                  "anterior o los valores estándar.",
+            "en": "⚠ \"{pre}\" comes after: {tests}. Those tests will use the thresholds of a previous "
+                  "visit or the standard values.",
+            "eu": "⚠ «{pre}» hauen ondoren dago: {tests}. Proba horiek aurreko bisita bateko atalaseak "
+                  "edo balio estandarrak erabiliko dituzte."},
+        "semantic_note": {
+            "es": "El tutorial de estímulos semánticos se hace automáticamente justo antes del primer "
+                  "bloque semántico.",
+            "en": "The semantic stimuli tutorial runs automatically just before the first semantic block.",
+            "eu": "Estimulu semantikoen tutoriala automatikoki egiten da lehen bloke semantikoaren aurretik."},
+        "run_question": {"es": "¿Empezar de todos modos?", "en": "Start anyway?", "eu": "Hala ere hasi?"},
+    }
+    BG = "#f7f7f7"
+
+    def __init__(self, root, general_config, modules, get_lang):
+        self.root = root
+        self.general_config = general_config
+        self.modules = modules
+        self.get_lang = get_lang
+        # full order (all steps); the window shows only the selected ones
+        self.order = gui_config_manager.normalize_protocol_order(general_config["protocol_order"]["value"])
+        self._drag = None
+        self._build()
+
+    # ---------------------------------------------------------------- texts
+    @classmethod
+    def text(cls, key, lang):
+        return cls.TEXTS[key].get(lang, cls.TEXTS[key]["en"])
+
+    @staticmethod
+    def test_name(step, modules, lang):
+        mk, tk_ = gui_config_manager.PROTOCOL_STEPS[step]
+        return modules[mk]["tests"][tk_].get("name", {}).get(lang, step)
+
+    @classmethod
+    def warning_text(cls, order, modules, lang):
+        """Pre-test rule: '' if the selected pre-test runs before every block that needs it."""
+        bad = gui_config_manager.pretest_order_warning(order, modules)
+        if not bad:
+            return ""
+        return cls.text("warning", lang).format(
+            pre=cls.test_name(gui_config_manager.PRETEST_STEP, modules, lang),
+            tests=", ".join(cls.test_name(s, modules, lang) for s in bad))
+
+    def _t(self, key):
+        return self.text(key, self.get_lang())
+
+    def _name(self, step):
+        return self.test_name(step, self.modules, self.get_lang())
+
+    # ---------------------------------------------------------------- window
+    def _build(self):
+        w = self.win = tk.Toplevel(self.root)
+        w.title(self._t("title"))
+        w.transient(self.root)
+        w.configure(bg=self.BG)
+        pad = int(10 * UI_SCALE)
+        wrap = int(640 * UI_SCALE)
+
+        tk.Label(w, text=self._t("title").upper(), bg=BASE_COLOR, fg="white",
+                 font=scaled_font(PANEL_TITLE_SIZE, "bold"), pady=6).pack(fill="x")
+        tk.Label(w, text=self._t("hint"), bg=self.BG, font=scaled_font(TEXT_SIZE), justify="left",
+                 anchor="w", wraplength=wrap).pack(fill="x", padx=pad, pady=(pad, 4))
+
+        body = tk.Frame(w, bg=self.BG)
+        body.pack(fill="both", expand=True, padx=pad)
+        font, bold = scaled_font(12), scaled_font(12, "bold")
+        style = ttk.Style()
+        style.configure("Order.Treeview", font=font,
+                        rowheight=int(tkfont.Font(font=font).metrics("linespace") * 1.6))
+        n_rows = sum(1 for s in self.order if gui_config_manager.step_selected(s, self.modules))
+        n_rows += len({gui_config_manager.step_module(s) for s in self.order
+                       if gui_config_manager.step_selected(s, self.modules)})
+        self.tree = ttk.Treeview(body, show="tree", selectmode="browse", style="Order.Treeview",
+                                 height=min(max(n_rows, 3), 18))
+        # wide enough for the longest test or module name in this language
+        f_regular, f_bold = tkfont.Font(font=font), tkfont.Font(font=bold)
+        widest = max([f_regular.measure(f"00.  {self._name(s)}") for s in self.order
+                      if gui_config_manager.step_selected(s, self.modules)]
+                     + [f_bold.measure(m.get("name", {}).get(self.get_lang(), "")) for m in self.modules.values()])
+        self.tree.column("#0", width=max(int(480 * UI_SCALE), widest + int(70 * UI_SCALE)), stretch=True)
+        self.tree.tag_configure("module", font=bold, background="#e8e6f4", foreground=BASE_COLOR)
+        self.tree.pack(side="left", fill="both", expand=True)
+        self.tree.bind("<ButtonPress-1>", self._on_press, add="+")
+        self.tree.bind("<B1-Motion>", self._on_motion, add="+")
+        self.tree.bind("<ButtonRelease-1>", self._on_release, add="+")
+        self.tree.bind("<<TreeviewClose>>", lambda e: self.win.after_idle(self._open_all))
+
+        side = tk.Frame(body, bg=self.BG)
+        side.pack(side="left", fill="y", padx=(pad, 0))
+        tk.Button(side, text=self._t("up"), font=bold, width=10,
+                  command=lambda: self._move(-1)).pack(fill="x", pady=2)
+        tk.Button(side, text=self._t("down"), font=bold, width=10,
+                  command=lambda: self._move(1)).pack(fill="x", pady=2)
+        tk.Button(side, text=self._t("default"), font=scaled_font(TEXT_SIZE),
+                  command=self._reset).pack(fill="x", pady=(pad, 2))
+
+        self.warning = tk.Label(w, text="", fg="#c0392b", bg=self.BG, font=scaled_font(TEXT_SIZE, "bold"),
+                                justify="left", anchor="w", wraplength=wrap)
+        self.warning.pack(fill="x", padx=pad, pady=(6, 0))
+        self.note = tk.Label(w, text="", fg="#555555", bg=self.BG, font=scaled_font(TOOLTIP_SIZE),
+                             justify="left", anchor="w", wraplength=wrap)
+        self.note.pack(fill="x", padx=pad)
+
+        buttons = tk.Frame(w, bg=self.BG)
+        buttons.pack(fill="x", padx=pad, pady=pad)
+        tk.Button(buttons, text=self._t("ok"), bg="#27ae60", fg="white", activebackground="#2ecc71",
+                  font=bold, width=10, command=self._accept).pack(side="right")
+        tk.Button(buttons, text=self._t("cancel"), font=font, width=10,
+                  command=self._close).pack(side="right", padx=(0, pad))
+        w.protocol("WM_DELETE_WINDOW", self._close)
+
+        self._fill(self.order)
+        w.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - w.winfo_reqwidth()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - w.winfo_reqheight()) // 3
+        w.geometry(f"+{max(0, x)}+{max(0, y)}")
+        w.grab_set()
+        w.focus_set()
+
+    def _fill(self, order):
+        self.tree.delete(*self.tree.get_children(""))
+        for step in order:
+            if not gui_config_manager.step_selected(step, self.modules):
+                continue
+            mk = gui_config_manager.step_module(step)
+            if not self.tree.exists(mk):
+                self.tree.insert("", "end", iid=mk, open=True, tags=("module",),
+                                 text=self.modules[mk].get("name", {}).get(self.get_lang(), mk))
+            self.tree.insert(mk, "end", iid=step, text=self._name(step))
+        self._refresh()
+
+    def _open_all(self):
+        for mk in self.tree.get_children(""):
+            self.tree.item(mk, open=True)
+
+    def _refresh(self):
+        """Number the tests in running order and update the warning and the notes."""
+        n = 0
+        for mk in self.tree.get_children(""):
+            for step in self.tree.get_children(mk):
+                n += 1
+                self.tree.item(step, text=f"{n}.  {self._name(step)}")
+        self.warning.config(text=self.warning_text(self._collect(), self.modules, self.get_lang()))
+        notes = []
+        if n == 0:
+            notes.append(self._t("empty"))
+        tutorial = self.general_config["test_tutorial"]
+        tutorial_on = tutorial["value"] if tutorial.get("value") is not None else tutorial.get("default")
+        if tutorial_on and any(self.tree.exists(s) for s in gui_config_manager.SEMANTIC_STEPS):
+            notes.append(self._t("semantic_note"))
+        self.note.config(text="\n".join(notes))
+
+    def _collect(self):
+        """Full order from the window: the shown modules and tests take, in their new order,
+        the places they had in the full order; the others do not move."""
+        def merge(full, shown_new):
+            shown, it = set(shown_new), iter(shown_new)
+            return [next(it) if x in shown else x for x in full]
+
+        module_order = merge(list(dict.fromkeys(gui_config_manager.step_module(s) for s in self.order)),
+                             list(self.tree.get_children("")))
+        result = []
+        for mk in module_order:
+            steps = [s for s in self.order if gui_config_manager.step_module(s) == mk]
+            if self.tree.exists(mk):
+                steps = merge(steps, list(self.tree.get_children(mk)))
+            result += steps
+        return result
+
+    # ---------------------------------------------------------------- moving
+    def _move(self, delta):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        item = sel[0]
+        parent = self.tree.parent(item)
+        j = self.tree.index(item) + delta
+        if 0 <= j < len(self.tree.get_children(parent)):
+            self.tree.move(item, parent, j)
+            self.tree.see(item)
+            self._refresh()
+
+    def _on_press(self, event):
+        self._drag = self.tree.identify_row(event.y) or None
+
+    def _on_motion(self, event):
+        item = self._drag
+        target = self.tree.identify_row(event.y)
+        if not item or not target or target == item:
+            return
+        parent = self.tree.parent(item)
+        if parent == "":                                   # a module: among the modules
+            target_module = target if self.tree.parent(target) == "" else self.tree.parent(target)
+            if target_module == item:
+                return
+            self.tree.move(item, "", self.tree.index(target_module))
+        elif self.tree.parent(target) == parent:           # a test: inside its module
+            self.tree.move(item, parent, self.tree.index(target))
+        else:
+            return
+        self.tree.selection_set(item)
+        self._refresh()
+
+    def _on_release(self, event):
+        self._drag = None
+
+    def _reset(self):
+        self.order = list(gui_config_manager.DEFAULT_PROTOCOL_ORDER)
+        self._fill(self.order)
+
+    # ---------------------------------------------------------------- closing
+    def _accept(self):
+        order = gui_config_manager.normalize_protocol_order(self._collect())
+        warning = self.warning_text(order, self.modules, self.get_lang())
+        if warning:
+            messagebox.showwarning(self._t("title"), warning, parent=self.win)
+        self.general_config["protocol_order"]["value"] = order
+        print("Protocol order:", " > ".join(gui_config_manager.selected_protocol_steps(order, self.modules)))
+        self._close()
+
+    def _close(self):
+        self.win.grab_release()
+        self.win.destroy()
+
+
 class BegibraintoolGUI:
     def __init__(self):
 
@@ -1603,9 +1989,57 @@ class BegibraintoolGUI:
 
     
     def _on_run_clicked(self, config_values):
+            # pre-test rule of the test order: a warning, the operator decides
+            lang = self.general_config["language"]["value"] or self.general_config["language"]["default"]
+            warning = ProtocolOrderWindow.warning_text(self.general_config["protocol_order"]["value"],
+                                                       self.modules, lang)
+            if warning and not messagebox.askokcancel(
+                    ProtocolOrderWindow.text("title", lang),
+                    warning + "\n\n" + ProtocolOrderWindow.text("run_question", lang), parent=self.root):
+                return
+            # DVS recording ticked: camera detected and free, bias file found
+            problem = self._dvs_problem(lang)
+            if problem and not messagebox.askokcancel(
+                    self.DVS_TEXTS["title"][lang],
+                    problem + "\n\n" + ProtocolOrderWindow.text("run_question", lang), parent=self.root):
+                return
             self._finish()
             self.root.quit()
             self.root.destroy()
+
+    DVS_TEXTS = {
+        "title": {"es": "Cámara DVS", "en": "DVS camera", "eu": "DVS kamera"},
+        "missing": {"es": "La cámara DVS no está detectada: la sesión se grabará sin DVS.",
+                    "en": "The DVS camera is not detected: the session will be recorded without DVS.",
+                    "eu": "DVS kamera ez da detektatu: saioa DVSrik gabe grabatuko da."},
+        "studio": {"es": "Metavision Studio está abierto y ocupa la cámara. Ciérralo antes de empezar "
+                         "o la sesión se grabará sin DVS.",
+                   "en": "Metavision Studio is open and holds the camera. Close it before starting or "
+                         "the session will be recorded without DVS.",
+                   "eu": "Metavision Studio irekita dago eta kamera erabiltzen ari da. Itxi hasi aurretik."},
+        "bias": {"es": "No se encuentra el archivo de bias {}: se usará config_data/biases.bias.",
+                 "en": "Bias file {} not found: config_data/biases.bias will be used.",
+                 "eu": "Ez da {} bias fitxategia aurkitu: config_data/biases.bias erabiliko da."},
+        "no_bias": {"es": "No se encuentra config_data/biases.bias: la cámara grabará con sus bias por defecto.",
+                    "en": "config_data/biases.bias not found: the camera will record with its default biases.",
+                    "eu": "Ez da config_data/biases.bias aurkitu: kamerak bere bias lehenetsiak erabiliko ditu."},
+    }
+
+    def _dvs_problem(self, lang):
+        """Why the ticked DVS recording would not go as chosen ('' if all is fine)."""
+        if not self.advanced_config.get("dvs_recording", {}).get("value"):
+            return ""
+        T = self.DVS_TEXTS
+        if self.peripherals_panel.status.get("dvs_camera", {}).get("state") != peripherals.STATE_OK:
+            return T["missing"][lang]
+        if dvs_recorder.metavision_studio_running():
+            return T["studio"][lang]
+        chosen = self.advanced_config.get("dvs_bias_file", {}).get("value") or ""
+        if chosen and not os.path.isfile(chosen):
+            return T["bias"][lang].format(chosen)
+        if not os.path.isfile(dvs_recorder.DEFAULT_BIAS_FILE) and not chosen:
+            return T["no_bias"][lang]
+        return ""
 
     def _finish(self):
         """Once, when the GUI closes: remember the screen selection and the protocol used, keep
@@ -1746,7 +2180,7 @@ class BegibraintoolGUI:
 
         self.banner = TopBanner(
             parent=self.frame_north,
-            logo_path=r"C:\Users\akoun\Desktop\Biocruces\begibraintool\src\images\logo_BBT_no_bg.png",
+            logo_path=resolve_src_path(os.path.join("images", "logo_BBT_no_bg.png")),
             title_text="BEGIBRAINTOOL",
             bg=BANNER_BG,
             fg=TITLE_FG,
@@ -1764,7 +2198,9 @@ class BegibraintoolGUI:
             compute_time_fn=self.compute_estimated_time,
             on_language_change=self.refresh_all_language,
             screens=self.screens,
-            screen_selection_dict=self.screen_selection
+            screen_selection_dict=self.screen_selection,
+            on_order=self.open_protocol_order,
+            on_time=lambda minutes: self.banner.set_time(minutes)
         )
 
         # Bottom row: advanced options (narrower, 2 columns) | detected peripherals
@@ -1791,7 +2227,8 @@ class BegibraintoolGUI:
         # Detected peripherals panel (bottom right)
         self.peripherals_panel = PeripheralsPanel(
             parent=peripherals_frame,
-            get_current_language=lambda: self.general_config["language"]["value"] or self.general_config["language"]["default"]
+            get_current_language=lambda: self.general_config["language"]["value"] or self.general_config["language"]["default"],
+            on_update=lambda status: self.advanced_panel.set_peripherals(status)
         )
 
         # Create module panels dynamically
@@ -1837,6 +2274,7 @@ class BegibraintoolGUI:
                 pass
 
     def create_tooltip(self, widget, text, gif_path=None):
+        gif_path = resolve_src_path(gif_path)     # relative to src (or found by name)
         tooltip = None
         gif_frames = []
         gif_label = None
@@ -1861,13 +2299,21 @@ class BegibraintoolGUI:
                 print(f"[Tooltip GIF] Error cargando '{path}': {e}")
                 return []
 
-        def enter(event):
-            nonlocal tooltip, gif_label, gif_frames, gif_job
+        pending = None   # after() job that will show the tooltip
 
-            if tooltip is not None:
+        def enter(event):
+            nonlocal pending
+            if pending is None and tooltip is None:
+                pending = widget.after(TOOLTIP_DELAY_MS, show)
+
+        def show():
+            nonlocal tooltip, gif_label, gif_frames, gif_job, pending
+            pending = None
+            if tooltip is not None or not widget.winfo_exists():
                 return  # Ya está visible (previene múltiples)
 
             tooltip = tk.Toplevel(widget)
+            tooltip.withdraw()
             tooltip.wm_overrideredirect(True)
             tooltip.config(bg="#ffffe0")
 
@@ -1895,15 +2341,16 @@ class BegibraintoolGUI:
 
                     animate()
 
-            # Posición al lado del cursor
-            x = widget.winfo_rootx() + 20
-            y = widget.winfo_rooty() + 20
-            tooltip.geometry(f"+{x}+{y}")
+            # Next to the widget, never on top of it (it would take the clicks)
+            place_tooltip(tooltip, widget)
             tooltip.deiconify()
 
         def leave(event):
-            nonlocal tooltip, gif_label, gif_job
+            nonlocal tooltip, gif_label, gif_job, pending
 
+            if pending is not None:
+                widget.after_cancel(pending)
+                pending = None
             if tooltip:
                 if gif_label and gif_job:
                     gif_label.after_cancel(gif_job)
@@ -1913,6 +2360,7 @@ class BegibraintoolGUI:
 
         widget.bind("<Enter>", enter)
         widget.bind("<Leave>", leave)
+        widget.bind("<ButtonPress>", leave, add="+")   # a click hides it (e.g. before a dialog)
 
         return None, None  # Ya no devolvemos elementos de UI
 
@@ -1957,6 +2405,15 @@ class BegibraintoolGUI:
         self.update_config_values(self.general_config,  data.get("general_config", {}))
         self.update_config_values(self.advanced_config, data.get("advanced_config", {}))
         self.update_config_values(self.modules,         data.get("modules", {}))
+        # test order: old protocols have none (default order); keep it valid
+        order = self.general_config["protocol_order"]
+        order["value"] = gui_config_manager.normalize_protocol_order(order.get("value"))
+
+    def open_protocol_order(self):
+        """Window to order the selected tests (button "Orden de las pruebas")."""
+        ProtocolOrderWindow(self.root, self.general_config, self.modules,
+                            lambda: self.general_config["language"]["value"]
+                            or self.general_config["language"]["default"])
 
     def load_configuration_from_file(self):
         file_path = filedialog.askopenfilename(
