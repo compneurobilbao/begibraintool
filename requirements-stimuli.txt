@@ -1,0 +1,4 @@
+# Only for the scripts and notebooks that prepare the stimulus images
+# (src/python_scripts). Not needed to run the experiment.
+backgroundremover==0.3.4
+scikit-image==0.25.2

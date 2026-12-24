@@ -1,8 +1,11 @@
 cff-version: 1.2.0
-message: "If you use BegiBrainTool in your work, please cite it as below. Please also cite PsychoPy (see references)."
+message: "If you use BEGIBRAINTOOL in your work, please cite it as below. Please also cite PsychoPy (see references)."
 type: software
 version: "1.0.0-beta.1"
-title: "BegiBrainTool: An Open-Source Modular Platform for Multidomain Visual, Oculomotor, and Autonomic Assessment"
+date-released: "2026-12-22"
+doi: "10.5281/zenodo.25545411"
+title: "BEGIBRAINTOOL: An Open-Source Modular Platform for Multidomain Visual, Oculomotor, and Autonomic Assessment"
+abstract: "BEGIBRAINTOOL is a modular, PsychoPy-based research platform designed to integrate psychophysical testing, eye tracking, pupillometry, physiological recordings, and behavioral responses within a standardized experimental framework. It was developed to support the investigation of visual and neurophysiological alterations in neurodegenerative diseases, particularly Alzheimer's disease and Parkinson's disease. It is intended for research use. Stimulus images and participant datasets are not included."
 authors:
   - family-names: "Sainz-Lugarezaresti"
     given-names: "Unai"

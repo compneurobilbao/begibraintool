@@ -1,23 +1,43 @@
-# BegiBrainTool
+# BEGIBRAINTOOL
 
-**An open-source toolbox for visual, oculomotor and autonomic assessment in neurodegenerative diseases**
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25545411.svg)](https://doi.org/10.5281/zenodo.25545411)
+[![Release](https://img.shields.io/github/v/release/compneurobilbao/begibraintool?include_prereleases&label=release)](https://github.com/compneurobilbao/begibraintool/releases)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![PsychoPy 2025.1.1](https://img.shields.io/badge/PsychoPy-2025.1.1-informational)](https://www.psychopy.org)
+[![Python 3.10](https://img.shields.io/badge/python-3.10-informational)](https://www.python.org)
 
-BegiBrainTool is a battery of computer-based visual tests that assesses spatial and dynamic vision, autonomic responses to visual stimuli, and learning and decision-making behavior. It aims to give research and clinical practice a standardized and adaptable tool to support the early detection and monitoring of conditions such as Alzheimer's and Parkinson's disease.
+*An open-source multimodal platform for visual, oculomotor, and autonomic assessment in neuroscience research*
 
-**Contents:** [Why BegiBrainTool](#why-begibraintool) · [How it works](#how-it-works) · [System overview](#system-overview) · [Installation](#installation) · [Usage](#usage) · [Project status](#project-status) · [Dissemination](#dissemination) · [How to cite](#how-to-cite) · [License](#license) · [Contact](#contact)
+BEGIBRAINTOOL is a modular, PsychoPy-based research platform designed to integrate psychophysical testing, eye tracking, pupillometry, physiological recordings, and behavioral responses within a standardized experimental framework.
 
-## Why BegiBrainTool
+The platform was developed to support the investigation of visual and neurophysiological alterations in neurodegenerative diseases, particularly Alzheimer's disease and Parkinson's disease.
+
+The current framework comprises three core assessment modules:
+
+- Spatial vision.
+- Dynamic vision and eye tracking.
+- Autonomic responses to visual stimulation.
+
+A fourth module addressing learning and decision-making is under development.
+
+The feasibility, data completeness, and participant-reported usability of the three core modules have been evaluated in a supervised hospital-based pilot study involving 31 healthy adults.
+
+BEGIBRAINTOOL is intended for research use. Its diagnostic performance and clinical utility in neurodegenerative populations remain to be established.
+
+**Contents:** [Why BEGIBRAINTOOL](#why-begibraintool) · [How it works](#how-it-works) · [System overview](#system-overview) · [Installation](#installation) · [Usage](#usage) · [Project status](#project-status) · [Dissemination](#dissemination) · [How to cite](#how-to-cite) · [License](#license) · [Contact](#contact)
+
+## Why BEGIBRAINTOOL
 
 The aging of the population is increasing the number of people with neurodegenerative diseases, and neurologists need fast, non-invasive and personalized tools. Vision is a promising source of early biomarkers, but there is currently no comprehensive toolbox that evaluates it for the early detection of Alzheimer's and Parkinson's disease.
 
-BegiBrainTool addresses this gap with a platform that is:
+BEGIBRAINTOOL addresses this gap with a platform that is:
 
 - **Modular:** run only the tests you need, in the order you choose.
 - **Open source:** built on [PsychoPy](https://www.psychopy.org).
 - **Multimodal:** compatible with eye-tracking and biometric sensors.
 - **Configurable:** test parameters are set in the GUI and in JSON, CSV and XLSX files.
 - **Multilingual:** instructions and on-screen texts in Spanish, English and Basque.
-- **Scalable:** designed for clinical and research use, including multicenter and longitudinal studies.
+- **Scalable:** designed for research use, including multicenter and longitudinal studies.
 
 ## How it works
 
@@ -32,13 +52,9 @@ The battery has four modules. The first three assess visual function; the fourth
 | **3. Autonomic response** | Involuntary reactions to basic and emotional stimuli | Full-field color stimuli (pupillometry), affective images | Pupil response, heart rate variability (HRV), galvanic skin response (GSR) | Available |
 | **4. Learning and decision-making** | Learning from rewards | Probabilistic reversal learning | Choices, gaze, EEG | In development |
 
-
-
 https://github.com/user-attachments/assets/f7da092c-cc7e-4959-b946-6db2abec4cdf
 
-
-
-*Example of Module 2: the smooth pursuit test with background noise. The participant follows the red dot.*
+*Example of Module 2, the smooth pursuit test: gaze, pupil diameter, heart rate and skin conductance of a healthy volunteer who follows the moving dot. The background dots were re-created with the settings of the test.*
 
 ### Tests
 
@@ -70,9 +86,9 @@ It is developed in collaboration with Dr. Javier Rasero (School of Data Science,
 
 ## System overview
 
-![Illustration of a BegiBrainTool session: the participant, with the head on a chin rest, looks at the test screen while the operator monitors the recording. Four numbered panels show the measures](docs/figures/session_setup.jpg)
+![Illustration of a BEGIBRAINTOOL session: the participant, with the head on a chin rest, looks at the test screen while the operator monitors the recording. Four numbered panels show the measures](docs/figures/session_setup.jpg)
 
-*A BegiBrainTool session. The participant looks at the test screen (orange line: gaze) while the operator monitors the recording. (1) Eye tracking: infrared camera (blue line) that detects the pupil and the corneal reflection. (2) Motor response: accuracy and reaction time, with the response pad. (3) Pulse (PPG): heart rate. (4) Sweating (EDA, also called GSR): skin conductance. Illustration created with generative AI and edited by the authors.*
+*A BEGIBRAINTOOL session. The participant looks at the test screen (orange line: gaze) while the operator monitors the recording. (1) Eye tracking: infrared camera (blue line) that detects the pupil and the corneal reflection. (2) Motor response: accuracy and reaction time, with the response pad. (3) Pulse (PPG): heart rate. (4) Sweating (EDA, also called GSR): skin conductance. Illustration created with generative AI and edited by the authors.*
 
 ### Hardware
 
@@ -106,19 +122,13 @@ git clone https://github.com/compneurobilbao/begibraintool.git
 cd begibraintool
 ```
 
-**2. Install the dependencies** from the repository folder, using PsychoPy's Python:
+**2. Check the dependencies.** PsychoPy standalone already includes every package the experiment needs. To confirm that the versions match, run this from the repository folder:
 
 ```bash
 "C:\Program Files\PsychoPy\python.exe" -m pip install -r requirements.txt
 ```
 
-Alternatively, in PsychoPy, open *Tools → Plugins/Packages manager → Packages → Open PIP terminal* and run:
-
-```bash
-pip install -r requirements.txt
-```
-
-This terminal may stop responding during the installation; please be patient. If PsychoPy crashes when opening the package manager, run it with administrator rights.
+Every line should answer "Requirement already satisfied". The scripts and notebooks that prepare the stimulus images need two more packages, listed in `requirements-stimuli.txt`; they are not needed to run the experiment.
 
 > **Note:** the stimulus images (`src/images/` and the affective images dataset) are not included in this repository. The tests that use them will not run without them.
 
@@ -178,7 +188,7 @@ The camera records in its own process (`src/python_scripts/dvs_recorder.py`).
 
 ## Project status
 
-BegiBrainTool is under active development. We are validating its components and establishing solid data collection protocols.
+BEGIBRAINTOOL is under active development. We are validating its components and establishing solid data collection protocols.
 
 Next steps:
 
@@ -187,7 +197,6 @@ Next steps:
 - Clinical validation with patients of different neurodegenerative profiles.
 - Improvement of the DVS camera hardware setup.
 - Implementation of Module 4 with synchronized EEG, and computational modeling with the UVA School of Data Science.
-- Release as an open-source tool for the scientific community.
 
 ## Dissemination
 
@@ -198,7 +207,7 @@ Next steps:
 
 ### Talks
 
-BegiBrainTool and eye tracking for the early detection of neurodegenerative diseases have also been presented in talks in the Basque Country, for clinical and university audiences. Highlights:
+BEGIBRAINTOOL and eye tracking for the early detection of neurodegenerative diseases have also been presented in talks in the Basque Country, for clinical and university audiences. Highlights:
 
 - *Uses of eye tracking*. MIND 2026 conference, Bilbao (2026).
 - *BegiBrainTool: cuantificando la visión para entender el cerebro*. Jornada de Neurociencia, Hospital de Basurto, Bilbao (Feb 2026).
@@ -211,28 +220,31 @@ BegiBrainTool and eye tracking for the early detection of neurodegenerative dise
 
 ## How to cite
 
-If you use BegiBrainTool in your work, please cite the repository (see [CITATION.cff](CITATION.cff)):
+If you use BEGIBRAINTOOL in your work, please cite the version you used (see [CITATION.cff](CITATION.cff)):
 
-U. Sainz-Lugarezaresti, A. Erramuzpe and I. Gabilondo, "BegiBrainTool: An Open-Source Modular Platform for Multidomain Visual, Oculomotor, and Autonomic Assessment," software, https://github.com/compneurobilbao/begibraintool.
+U. Sainz-Lugarezaresti, A. Erramuzpe and I. Gabilondo, "BEGIBRAINTOOL: An Open-Source Modular Platform for Multidomain Visual, Oculomotor, and Autonomic Assessment," version 1.0.0-beta.1, Zenodo, 2026. https://doi.org/10.5281/zenodo.25545412
 
 ```bibtex
 @software{BegiBrainTool,
-  title = {{BegiBrainTool}: An Open-Source Modular Platform for Multidomain Visual, Oculomotor, and Autonomic Assessment},
+  title = {{BEGIBRAINTOOL}: An Open-Source Modular Platform for Multidomain Visual, Oculomotor, and Autonomic Assessment},
   author = {Sainz-Lugarezaresti, Unai and Erramuzpe, Asier and Gabilondo, Iñigo},
-  url = {https://github.com/compneurobilbao/begibraintool},
-  license = {GPL-3.0}
+  year = {2026},
+  publisher = {Zenodo},
+  version = {1.0.0-beta.1},
+  doi = {10.5281/zenodo.25545412},
+  url = {https://doi.org/10.5281/zenodo.25545412}
 }
 ```
 
-The DOI and the reference to the article will be added when they are published.
+The DOI [10.5281/zenodo.25545411](https://doi.org/10.5281/zenodo.25545411) represents all versions and always leads to the latest one. The reference to the article will be added when it is published.
 
-BegiBrainTool runs on PsychoPy. Please also cite PsychoPy, as its authors ask ([psychopy.org](https://www.psychopy.org/about/index.html)):
+BEGIBRAINTOOL runs on PsychoPy. Please also cite PsychoPy, as its authors ask ([psychopy.org](https://www.psychopy.org/about/index.html)):
 
 > Peirce, J. W., Gray, J. R., Simpson, S., MacAskill, M. R., Höchenberger, R., Sogo, H., Kastman, E., Lindeløv, J. (2019). PsychoPy2: experiments in behavior made easy. *Behavior Research Methods*. [10.3758/s13428-018-01193-y](https://doi.org/10.3758/s13428-018-01193-y)
 
 ## License
 
-BegiBrainTool is free software released under the [GNU General Public License v3.0](LICENSE) (GPL-3.0), the same license as [PsychoPy](https://www.psychopy.org), on which it is built.
+BEGIBRAINTOOL is free software released under the [GNU General Public License v3.0](LICENSE) (GPL-3.0), the same license as [PsychoPy](https://www.psychopy.org), on which it is built.
 
 ## Contact
 
